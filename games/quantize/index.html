@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Quantize</title>
+<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as an arpeggio in key. Destroying gates triggers build-ups and drops that add layers to the music; damage muffles the mix. Neon vector graphics on a dark tunnel, in the genre of synesthetic music shooters.">
+<meta name="theme-color" content="#07040f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a club at 3am seen through an oscilloscope; terse, kinetic.
+   IDEA: the screen is a sequencer: every hit is a note on the grid.
+   PICTURE: full-bleed wireframe tunnel; shapes step on the beat.
+   COLOUR and TYPE: per-zone palette (ink ground, one hue, one counter-hue, one light); Chakra Petch.
+   LAYOUT: canvas fills the device; overlays are centred single columns inside safe areas. */
+html,body{margin:0;height:100%;background:#07040f;color:#f4f0ff;overflow:hidden;overscroll-behavior:none;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+  font:16px/1.5 'Chakra Petch',system-ui,-apple-system,'Segoe UI',sans-serif}
+canvas{position:fixed;top:0;left:0;width:100%;height:100%;display:block}
+#probe{position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.ov{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:24px;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));text-align:center;
+  background:rgba(7,4,15,.55)}
+.ov[hidden]{display:none}
+h1{font-size:52px;line-height:1.05;margin:0 0 10px;font-weight:700;letter-spacing:.02em;color:#fff27a}
+h2{font-size:34px;line-height:1.05;margin:0 0 10px;font-weight:700;color:#ff3fb4}
+.ov p{margin:0 0 12px;max-width:34ch;color:#d9d2f2}
+.how{margin:8px 0 20px;padding:0;list-style:none;max-width:34ch;text-align:left}
+.how li{margin:0 0 6px;padding-left:22px;position:relative;color:#d9d2f2}
+.how li:before{content:'';position:absolute;left:4px;top:.55em;width:8px;height:8px;border:2px solid #35e8ff;transform:rotate(45deg)}
+button{font:700 17px 'Chakra Petch',system-ui,sans-serif;min-height:48px;min-width:44px;padding:10px 28px;border-radius:4px;
+  border:2px solid #35e8ff;background:#35e8ff;color:#07040f;cursor:pointer;touch-action:manipulation}
+button.ghost{background:transparent;color:#35e8ff;margin-top:12px;padding:8px 18px;font-size:15px}
+button:focus-visible{outline:3px solid #fff27a;outline-offset:3px}
+.small{font-size:13px;color:#a59cc6}
+#pb{position:fixed;top:8px;top:calc(8px + env(safe-area-inset-top));right:8px;width:44px;height:44px;padding:0;background:transparent;
+  border:0;color:#f4f0ff;opacity:.7;font-size:20px;min-height:44px}
+#pb[hidden]{display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="probe"></div>
+<button id="pb" aria-label="Pause" hidden>&#10074;&#10074;</button>
+
+<div class="ov" id="title">
+  <h1>Quantize</h1>
+  <p>Every shot lands on the beat. Build the track layer by layer.</p>
+  <ul class="how">
+    <li>Drag across shapes to lock, up to 8</li>
+    <li>Lift to fire: the hits play as notes</li>
+    <li>Shoot the gold gate to trigger the drop</li>
+    <li>Red diamonds hurt and muffle the mix; silver ones heal</li>
+    <li>Ring full: two-finger tap for FLOOD</li>
+  </ul>
+  <button id="go">Start</button>
+  <button id="hap" class="ghost" hidden>Haptics: on</button>
+  <p class="small" id="note" style="margin-top:16px">Sound on. Headphones help.</p>
+  <p class="small" id="best"></p>
+</div>
+
+<div class="ov" id="pause" hidden>
+  <h2>Paused</h2>
+  <button id="resume">Resume</button>
+</div>
+
+<div class="ov" id="over" hidden>
+  <h2>Signal lost</h2>
+  <p id="ostats"></p>
+  <button id="again">Play again</button>
+</div>
+
+<script>
+{
+'use strict';
+const AC = window.AudioContext || window.webkitAudioContext;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+
+/* ---------- quality tiers ---------- */
+const TIERS = [
+  {dpr: .75, glow: 0, stars: 30, parts: 50},
+  {dpr: 1, glow: 0, stars: 60, parts: 110},
+  {dpr: 1.5, glow: 1, stars: 100, parts: 200},
+  {dpr: 2, glow: 1, stars: 140, parts: 300}
+];
+const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 2;
+let tier = (cores >= 8 && mem >= 4) ? 3 : cores >= 4 ? 2 : 1, ceilTier = 3;
+const LOWAUDIO = cores <= 2;
+let W = 0, H = 0, CX = 0, CY = 0, F = 300, AX = 1, AY = 1, SAFE_T = 0, SAFE_B = 0;
+
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, TIERS[tier].dpr);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  CX = W / 2; CY = H * .45; F = Math.min(W, H) * .95;
+  AX = Math.min(1.7, Math.max(1, W / H)); AY = Math.min(1.7, Math.max(1, H / W));
+  const ps = getComputedStyle($('probe'));
+  SAFE_T = parseFloat(ps.paddingTop) || 0; SAFE_B = parseFloat(ps.paddingBottom) || 0;
+  stars = [];
+  for (let i = 0; i < TIERS[tier].stars; i++) stars.push([(Math.random() - .5) * 120, (Math.random() - .5) * 120, Math.random() * 200]);
+}
+let stars = [];
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+/* ---------- music data ---------- */
+const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+function motif(seed) {
+  const r = rng(seed), m = []; let p = 2;
+  for (let i = 0; i < 16; i++) {
+    if (i % 4 === 0 || r() < .5) { p = Math.max(0, Math.min(5, p + Math.floor(r() * 5) - 2)); m.push(p); } else m.push(-1);
+  }
+  return m;
+}
+const ZONES = [
+  {name: 'Carrier', bpm: 124, sides: 4, pal: {bg: '#07040f', a: '#35e8ff', b: '#ff3fb4', c: '#fff27a'},
+    chords: [{b: 45, n: [57, 60, 64]}, {b: 41, n: [57, 60, 65]}, {b: 36, n: [55, 60, 64]}, {b: 43, n: [55, 59, 62]}],
+    shapes: ['cube', 'octa'], motif: motif(7)},
+  {name: 'Sideband', bpm: 130, sides: 6, pal: {bg: '#0e0406', a: '#ff8a2a', b: '#ff2d6f', c: '#ffe7b0'},
+    chords: [{b: 38, n: [57, 62, 65]}, {b: 46, n: [58, 62, 65]}, {b: 43, n: [58, 62, 67]}, {b: 45, n: [57, 61, 64]}],
+    shapes: ['tetra', 'octa', 'cube'], motif: motif(21)},
+  {name: 'Overtone', bpm: 136, sides: 3, pal: {bg: '#020b09', a: '#46ffa8', b: '#c8ff3c', c: '#effff8'},
+    chords: [{b: 40, n: [59, 64, 67]}, {b: 36, n: [60, 64, 67]}, {b: 43, n: [59, 62, 67]}, {b: 38, n: [57, 62, 66]}],
+    shapes: ['icosa', 'tetra', 'octa'], motif: motif(99)}
+];
+const toneSet = ch => [ch.n[0], ch.n[1], ch.n[2], ch.n[0] + 12, ch.n[1] + 12, ch.n[2] + 12];
+
+/* ---------- meshes ---------- */
+function mesh(v) {
+  let min = 1e9;
+  for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) min = Math.min(min, d3(v[i], v[j]));
+  const e = [];
+  for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) if (Math.abs(d3(v[i], v[j]) - min) < 1e-3) e.push([i, j]);
+  const r = Math.max.apply(null, v.map(p => Math.hypot(p[0], p[1], p[2])));
+  return {v: v.map(p => [p[0] / r, p[1] / r, p[2] / r]), e};
+}
+function d3(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+const PHI = (1 + Math.sqrt(5)) / 2;
+const MESH = {
+  cube: mesh([[-1,-1,-1],[1,-1,-1],[-1,1,-1],[1,1,-1],[-1,-1,1],[1,-1,1],[-1,1,1],[1,1,1]]),
+  octa: mesh([[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]),
+  tetra: mesh([[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]]),
+  icosa: mesh([[0,1,PHI],[0,-1,PHI],[0,1,-PHI],[0,-1,-PHI],[1,PHI,0],[-1,PHI,0],[1,-PHI,0],[-1,-PHI,0],[PHI,0,1],[PHI,0,-1],[-PHI,0,1],[-PHI,0,-1]])
+};
+MESH.diamond = {v: MESH.octa.v.map(p => [p[0] * .55, p[1] * 1.2, p[2] * .55]), e: MESH.octa.e};
+(function () { // gate: cube inside a star of octahedron points
+  const c = MESH.cube, o = MESH.octa, v = c.v.map(p => [p[0] * .6, p[1] * .6, p[2] * .6]).concat(o.v.map(p => [p[0] * 1.25, p[1] * 1.25, p[2] * 1.25]));
+  const e = c.e.slice();
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 8; j++) { const a = o.v[i], b = c.v[j]; if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > .5) e.push([8 + i, j]); }
+  MESH.gate = {v, e};
+})();
+
+/* ---------- audio ---------- */
+let ac = null, bus = null, noiseBuf = null, hasPan = false;
+function initAudio() {
+  if (ac) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  ac = new AC();
+  hasPan = !!ac.createStereoPanner;
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -16; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = .003; comp.release.value = .15;
+  const out = ac.createGain(); out.gain.value = .9;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = .9;
+  const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 20; hp.Q.value = .7;
+  const music = ac.createGain(), duck = ac.createGain(), sfx = ac.createGain();
+  sfx.gain.value = .85;
+  duck.connect(music); music.connect(hp); hp.connect(lp); sfx.connect(lp); lp.connect(comp); comp.connect(out); out.connect(ac.destination);
+  bus = {comp, out, lp, hp, music, duck, sfx};
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0);
+}
+function eg(t, peak, a, d, dest) {
+  const n = ac.createGain();
+  n.gain.setValueAtTime(.0001, t); n.gain.linearRampToValueAtTime(peak, t + a); n.gain.exponentialRampToValueAtTime(.0001, t + a + d);
+  n.connect(dest); return n;
+}
+function osc(type, f, t, dur, dest, det) {
+  const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t);
+  if (det && o.detune) o.detune.setValueAtTime(det, t);
+  o.connect(dest); o.start(t); o.stop(t + dur + .05); return o;
+}
+function lpf(f, q, dest) { const l = ac.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = f; l.Q.value = q; l.connect(dest); return l; }
+function noise(t, dur, v, type, f, q, dest, f2) {
+  const s = ac.createBufferSource(); s.buffer = noiseBuf;
+  const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); fl.Q.value = q;
+  s.connect(fl); fl.connect(eg(t, v, .002, dur, dest)); s.start(t, Math.random() * .5); s.stop(t + dur + .05);
+}
+function panTo(x, dest) {
+  if (!hasPan) return dest;
+  const p = ac.createStereoPanner(); p.pan.value = Math.max(-.8, Math.min(.8, (x - CX) / (W / 2 || 1))); p.connect(dest); return p;
+}
+const kick = (t, v) => {
+  const o = osc('sine', 160, t, .36, eg(t, v, .002, .32, bus.music)); o.frequency.exponentialRampToValueAtTime(42, t + .11);
+  const dg = bus.duck.gain; dg.setValueAtTime(.3, t); dg.linearRampToValueAtTime(1, t + .22);
+};
+const hat = (t, v, open) => noise(t, open ? .16 : .035, v, 'highpass', 8000, .8, bus.music);
+const clap = (t, v) => { noise(t, .16, v, 'bandpass', 1400, 1.4, bus.music); noise(t + .012, .05, v * .6, 'bandpass', 1900, 1.2, bus.music); };
+const snare = (t, v) => { noise(t, .12, v, 'bandpass', 2300, .9, bus.music); osc('triangle', 190, t, .08, eg(t, v * .5, .001, .07, bus.music)); };
+const crash = (t, v) => noise(t, 1.6, v, 'highpass', 5000, .5, bus.music);
+function riser(t, t1) {
+  const s = ac.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+  const fl = ac.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = 2; fl.frequency.setValueAtTime(400, t); fl.frequency.exponentialRampToValueAtTime(7000, t1);
+  const n = ac.createGain(); n.gain.setValueAtTime(.0001, t); n.gain.exponentialRampToValueAtTime(.32, t1); n.gain.setValueAtTime(.0001, t1 + .01);
+  s.connect(fl); fl.connect(n); n.connect(bus.sfx); s.start(t); s.stop(t1 + .05);
+}
+function bass(t, f, dur, cut) {
+  const n = eg(t, .42, .004, dur, bus.duck), l = ac.createBiquadFilter();
+  l.type = 'lowpass'; l.Q.value = 6; l.frequency.setValueAtTime(cut * 3, t); l.frequency.exponentialRampToValueAtTime(cut, t + dur); l.connect(n);
+  osc('sawtooth', f, t, dur, l);
+}
+const pluck = (t, f, v, cut, dest, type) => osc(type || 'square', f, t, .2, lpf(cut, 3, eg(t, v, .003, .17, dest)));
+function pad(t, fs, dur, v) {
+  const n = ac.createGain();
+  n.gain.setValueAtTime(.0001, t); n.gain.linearRampToValueAtTime(v, t + .25); n.gain.setValueAtTime(v, t + dur); n.gain.exponentialRampToValueAtTime(.0001, t + dur + .5);
+  n.connect(bus.duck);
+  const l = lpf(1500, .7, n);
+  fs.forEach(f => { osc('sawtooth', f, t, dur + .5, l, -8); if (!LOWAUDIO) osc('sawtooth', f, t, dur + .5, l, 8); });
+}
+function lead(t, f, dur, v) { const l = lpf(2600, 2, eg(t, v, .01, dur, bus.music)); osc('square', f, t, dur, l); osc('sawtooth', f, t, dur, l, 7); }
+const lockTick = (t, i) => osc('sine', mf(84 + [0, 2, 4, 7, 9, 12, 14, 16][i % 8]), t, .08, eg(t, .1, .002, .06, bus.sfx));
+const fireFx = t => noise(t, .14, .16, 'bandpass', 900, 2, bus.sfx, 5000);
+const tickFx = t => noise(t, .03, .06, 'highpass', 6000, 1, bus.sfx);
+function hitFx(t, f, x) {
+  const d = panTo(x, bus.sfx), l = lpf(4200, 1, eg(t, .3, .002, .3, d));
+  osc('triangle', f, t, .32, l); osc('square', f * 2, t, .1, eg(t, .05, .002, .08, d));
+  noise(t, .04, .12, 'highpass', 3000, 1, d);
+}
+const killFx = t => noise(t, .25, .1, 'lowpass', 2400, 1, bus.sfx, 180);
+function shotFx(t, f) { const o = osc('square', f, t, .14, lpf(1200, 2, eg(t, .09, .002, .12, bus.sfx))); o.frequency.exponentialRampToValueAtTime(f / 2, t + .12); }
+function dmgFx(t) { const o = osc('sawtooth', 420, t, .5, eg(t, .3, .002, .48, bus.sfx)); o.frequency.exponentialRampToValueAtTime(45, t + .45); noise(t, .3, .25, 'lowpass', 900, 1, bus.sfx); }
+
+/* ---------- scheduler (audio clock is the only clock) ---------- */
+const LOOK = LOWAUDIO ? .16 : .12;
+let nextStep = 0, nextTime = 0, stepDur = .125, evq = [], pend = {}, timer = 0;
+const at = (t, fn) => { let i = evq.length; while (i && evq[i - 1].t > t) i--; evq.splice(i, 0, {t, fn}); };
+const pendAt = (s, fn) => { (pend[s] || (pend[s] = [])).push(fn); };
+const stepTime = s => nextTime + (s - nextStep) * stepDur;
+function audioNow() {
+  const lat = Math.min(.3, ac.outputLatency || ac.baseLatency || 0);
+  return ac.currentTime - lat;
+}
+const posSteps = t => nextStep + (t - nextTime) / stepDur;
+function scheduler() {
+  if (!ac || !S.running) return;
+  while (nextTime < ac.currentTime + LOOK) {
+    if (S.tempoAt && nextStep === S.tempoAt.step) { stepDur = 60 / S.tempoAt.bpm / 4; S.tempoAt = null; }
+    scheduleStep(nextStep, nextTime);
+    nextTime += stepDur; nextStep++;
+  }
+}
+
+/* ---------- game state ---------- */
+let S = {running: false};
+let locks = [], held = false, finger = null, ret = {x: 0, y: 0}, touches = 0, haptics = true;
+const FMAX = 20;
+const zoneDef = () => ZONES[(S.zi || 0) % ZONES.length];
+const pal = () => zoneDef().pal;
+const effLayer = () => S.fid >= 3 ? S.layer : S.fid === 2 ? Math.min(S.layer, 5) : Math.min(S.layer, 3);
+const FIDCUT = [120, 700, 1700, 4500, 18000];
+const needFor = L => 8 + L * 3;
+const buzz = ms => { if (haptics && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} };
+
+function newGame() {
+  S = {running: true, zi: 0, loop: 0, layer: 1, fid: 4, score: 0, shown: 0, kills: 0, progress: 0, need: needFor(1),
+    gate: null, boss: null, dropStep: -1, mode: 'play', bdEnd: -1, introUntil: 2, flood: 0, ents: [], proj: [], parts: [], rings: [], msgs: [],
+    kickT: -9, hurtT: -9, dropT: -9, tempoAt: null, best: S.best || 0};
+  locks = []; held = false; evq = []; pend = {};
+  const t0 = ac.currentTime + .08;
+  [bus.out.gain, bus.lp.frequency, bus.hp.frequency, bus.duck.gain].forEach(p => p.cancelScheduledValues(0));
+  bus.out.gain.setValueAtTime(.9, t0); bus.lp.frequency.setValueAtTime(18000, t0); bus.hp.frequency.setValueAtTime(20, t0); bus.duck.gain.setValueAtTime(1, t0);
+  nextStep = 0; nextTime = t0 + .05; stepDur = 60 / ZONES[0].bpm / 4;
+  at(nextTime, () => msg('Zone 1', ZONES[0].name));
+  clearInterval(timer); timer = setInterval(scheduler, 25);
+}
+
+function scheduleStep(s, t) {
+  const pa = pend[s];
+  if (pa) { delete pend[s]; pa.forEach(f => f(t)); }
+  if (S.mode === 'dead') return;
+  const bar = Math.floor(s / 16), st = s % 16, Z = zoneDef(), ch = Z.chords[bar % 4];
+  if (s === S.dropStep) drop(s, t);
+  if (S.mode === 'breakdown') {
+    if (st === 0) pad(t, ch.n.map(mf), stepDur * 16 - .05, LOWAUDIO ? .06 : .045);
+    if (st % 2 === 0) pluck(t, mf(toneSet(ch)[(st / 2) % 6] + 12), .05, 900, bus.duck, 'triangle');
+    if (s === S.bdEnd - 16) riser(t, stepTime(S.bdEnd));
+    if (s >= S.bdEnd - 16) snare(t, .05 + .25 * (1 - (S.bdEnd - s) / 16));
+    if (s === S.bdEnd) startZone(s, t); else { if (st % 4 === 0) at(t, () => { S.kickT = t; }); return; }
+  }
+  music(s, t, bar, st, ch);
+  if (st % 4 === 0) at(t, () => { S.kickT = t; });
+  if (S.mode !== 'play') return;
+  if (st === 0) spawnLogic(s, t, bar);
+  if (st % 4 === 0) enemyFire(s, t, ch);
+  if (S.boss) bossFire(s, t, ch);
+  for (const e of S.ents) {
+    if (e.dead) continue;
+    if (e.kind === 'bullet' && e.arrive === s) {
+      if (e.locks > 0) continue;
+      e.dead = true; at(t, () => { e.deathT = t; }); damage(s, t); if (S.mode === 'dead') return;
+    } else if (e.gone && s >= e.gone && e.locks === 0) {
+      e.dead = true; at(t, () => { e.deathT = t; });
+    }
+  }
+}
+
+function music(s, t, bar, st, ch) {
+  const L = effLayer(), Z = zoneDef();
+  const build = S.dropStep > s, lastBar = build && s >= S.dropStep - 16;
+  if (st % 4 === 0 && !lastBar) kick(t, .95);
+  if (st % 4 === 2) hat(t, .15, true);
+  if (L >= 3 && st % 4 !== 2) hat(t, st % 2 ? .045 : .085, false);
+  if (L >= 3 && (st === 4 || st === 12)) clap(t, .33);
+  if (L >= 2) {
+    if (L >= 5) { if (st % 4 !== 0) bass(t, mf(ch.b + (L >= 8 && st % 4 === 2 ? 12 : 0)), .1, 260 + L * 60); }
+    else if (st % 4 === 2) bass(t, mf(ch.b), .18, 260 + L * 60);
+  }
+  if (L >= 4) {
+    const P = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 2, 3];
+    pluck(t, mf(toneSet(ch)[P[st]] + (L >= 7 && st % 2 ? 12 : 0)), .055, 900 + L * 420, bus.duck);
+  }
+  if (L >= 5 && st === 0) pad(t, ch.n.map(mf), stepDur * 16 - .05, LOWAUDIO ? .045 : .03);
+  if (L >= 6 && st % 2 === 0) {
+    const m = Z.motif[(bar % 2) * 8 + st / 2];
+    if (m >= 0) lead(t, mf(toneSet(ch)[m] + 12), stepDur * 1.8, L >= 8 ? .075 : .055);
+  }
+  if (L >= 7) {
+    if (st === 3 || st === 11 || st === 14) noise(t, .03, .08, 'bandpass', 5200, 3, bus.music);
+    if (bar % 4 === 0 && st === 0) crash(t, .14);
+  }
+  if (build) { if (lastBar) snare(t, .06 + .3 * (1 - (S.dropStep - s) / 16)); else if (st % 4 === 0) snare(t, .1); }
+}
+
+function drop(s, t) {
+  S.dropStep = -1; S.layer++;
+  bus.hp.frequency.cancelScheduledValues(t); bus.hp.frequency.setValueAtTime(20, t);
+  crash(t, .3);
+  const L = S.layer;
+  at(t, () => { S.dropT = t; buzz(40); msg(L === 8 ? 'Boss' : 'Layer ' + L, L === 8 ? 'Break the shield, then the core' : ''); });
+  S.progress = 0; S.need = needFor(L);
+  if (L === 8) spawnBoss(s, t);
+}
+
+function startBuild(s, t) {
+  const nb = Math.floor(s / 16) + 1, target = nb + 1 + ((nb + 1) % 2);
+  S.dropStep = target * 16;
+  const t1 = stepTime(S.dropStep);
+  riser(t, t1);
+  bus.hp.frequency.setValueAtTime(20, t); bus.hp.frequency.exponentialRampToValueAtTime(700, t1 - .01);
+  at(t, () => msg('Build', ''));
+}
+
+function startZone(s, t) {
+  S.mode = 'play'; S.layer = 1; S.progress = 0; S.need = needFor(1); S.introUntil = Math.floor(s / 16) + 2; S.gate = null;
+  const Z = zoneDef(), n = S.zi + 1;
+  at(t, () => msg('Zone ' + n, Z.name + (S.loop ? ' +' + S.loop : '')));
+}
+
+function damage(s, t) {
+  S.fid--; dmgFx(t);
+  bus.lp.frequency.setTargetAtTime(FIDCUT[Math.max(0, S.fid)], t, .08);
+  at(t, () => { S.hurtT = t; buzz(90); });
+  if (S.fid <= 0) {
+    S.mode = 'dead';
+    bus.lp.frequency.cancelScheduledValues(t); bus.lp.frequency.setValueAtTime(700, t); bus.lp.frequency.exponentialRampToValueAtTime(60, t + 1.6);
+    bus.out.gain.setValueAtTime(.9, t); bus.out.gain.exponentialRampToValueAtTime(.0001, t + 1.8);
+    at(t + 1.8, gameOver);
+  }
+}
+
+/* ---------- entities ---------- */
+let EID = 0;
+function ent(kind, o) {
+  const e = {id: ++EID, kind, hp: 1, hp0: 1, locks: 0, dead: false, deathT: 0, t0: 0, b0: 0, keys: null, mesh: 'cube', size: 2, col: 'a', rot: Math.random() * 6, gone: 0, sx: CX, sy: CY, ss: 0};
+  for (const k in o) e[k] = o[k];
+  e.hp0 = e.hp; S.ents.push(e); return e;
+}
+const SPX = () => 20 * AX, SPY = () => 20 * AY;
+function lifeWrap(fn, life) {
+  return k => {
+    if (k <= 0) { const p = fn(1); return [p[0] * 1.8, p[1] * 1.8, 170]; }
+    if (k === 1) { const p = fn(1); return [p[0], p[1], p[2] + 45]; }
+    if (k > life) { const p = fn(life), q = k - life; return [p[0] * (1 + q * .7), p[1] + q * 12, p[2] + q * 50]; }
+    return fn(k);
+  };
+}
+const FORMS = {
+  line: (n, i, side) => k => [((i - (n - 1) / 2) * .36 + (k % 2 ? .14 : -.14) * side) * SPX(), (.4 - (k % 4 < 2 ? 0 : .18)) * SPY(), 48],
+  ring: (n, i) => k => { const a = i / n * TAU + k * TAU / n / 2; return [Math.cos(a) * .6 * SPX(), Math.sin(a) * .6 * SPY(), 56]; },
+  dive: (n, i) => k => [(i % 2 ? .5 : -.5) * (1 - i * .08) * SPX(), (i < n / 2 ? .3 : -.3) * SPY(), Math.max(30, 110 - (k - 1) * 12)],
+  snake: (n, i) => k => { const q = k - i; return [.7 * Math.sin(q * .9) * SPX(), .5 * Math.sin(q * 1.4 + 1) * SPY(), 50]; },
+  cross: (n, i) => k => { const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]][(i + Math.floor(k / 2)) % 4]; return [c[0] * .55 * SPX(), c[1] * .5 * SPY(), 44 + (i >= 4 ? 16 : 0)]; }
+};
+function spawnLogic(s, t, bar) {
+  if (bar < S.introUntil) return;
+  if (S.layer < 8) {
+    const live = S.ents.filter(e => !e.dead && (e.kind === 'drone')).length;
+    const every = S.layer >= 5 ? 1 : 2;
+    if ((bar % every === 0 || live === 0) && live < 5 + S.layer * 1.5) spawnFormation(s, t);
+    if (!S.gate && S.progress >= S.need && S.dropStep < 0) {
+      const b0 = s / 4;
+      S.gate = ent('gate', {hp: 4 + Math.floor(S.layer / 2), mesh: 'gate', size: 4.2, col: 'c', b0, t0: t,
+        keys: lifeWrap(k => { const c = [[-.3, .25], [.3, .25], [.3, -.15], [-.3, -.15]][k % 4]; return [c[0] * SPX(), c[1] * SPY(), 62]; }, 1e9)});
+      at(t, () => msg('Gate', 'Shoot it to build the drop'));
+    }
+  }
+  if (S.fid < 4 && bar % 6 === 3 && !S.ents.some(e => e.kind === 'orb' && !e.dead)) {
+    const side = Math.random() < .5 ? -1 : 1;
+    ent('orb', {mesh: 'tetra', size: 1.7, col: 'w', b0: s / 4, t0: t, gone: s + 4 * 14,
+      keys: lifeWrap(k => [side * (.8 - k * .12) * SPX(), (-.1 + .1 * Math.sin(k)) * SPY(), 40], 11)});
+  }
+}
+function spawnFormation(s, t) {
+  const L = S.layer, Z = zoneDef();
+  const pool = ['line', 'ring', 'dive', 'snake', 'cross'].slice(0, Math.min(5, 1 + Math.ceil(L / 1.4)));
+  const form = pool[Math.floor(Math.random() * pool.length)];
+  const n = form === 'cross' ? (L >= 6 ? 8 : 4) : Math.min(8, 3 + Math.floor(L / 2) + Math.floor(Math.random() * 2));
+  const life = 10 + Math.floor(Math.random() * 4), side = Math.random() < .5 ? -1 : 1, b0 = s / 4;
+  const shape = Z.shapes[Math.floor(Math.random() * Z.shapes.length)];
+  for (let i = 0; i < n; i++) {
+    const heavy = L >= 4 && Math.random() < .2;
+    ent('drone', {hp: heavy ? 2 : 1, mesh: heavy ? 'icosa' : shape, size: heavy ? 3 : 2.1, col: 'a', b0, t0: t,
+      keys: lifeWrap(FORMS[form](n, i, side), life), gone: s + (life + 3) * 4, shooter: L >= 2});
+  }
+}
+function fireBullet(from, s, t, beats, f) {
+  const p0 = from.slice();
+  ent('bullet', {mesh: 'diamond', size: 1.1, col: 'b', b0: s / 4, t0: t, p0, arrive: s + beats * 4, dur: beats});
+  shotFx(t, f);
+}
+function enemyFire(s, t, ch) {
+  const b = s / 4, nb = S.ents.filter(e => e.kind === 'bullet' && !e.dead).length;
+  let cap = 1 + Math.floor(S.layer / 2) - nb;
+  if (cap <= 0) return;
+  const beats = S.layer >= 5 ? 3 : 4;
+  for (const e of S.ents) {
+    if (cap <= 0) break;
+    if (e.dead || !e.shooter || b - e.b0 < 2 || b - e.b0 > 9) continue;
+    if (Math.random() < .03 + .012 * S.layer) { fireBullet(epos(e, b), s, t, beats, mf(ch.b + 12)); cap--; }
+  }
+}
+function spawnBoss(s, t) {
+  const b0 = s / 4;
+  const core = ent('core', {hp: 12, mesh: 'icosa', size: 7, col: 'b', b0, t0: t, shield: true,
+    keys: lifeWrap(k => [Math.sin(k * .5) * .2 * SPX(), (.1 + .08 * Math.cos(k * .7)) * SPY(), 75], 1e9)});
+  S.boss = {core, round: 0};
+  spawnSats(s, t, 8);
+}
+function spawnSats(s, t, n) {
+  const core = S.boss.core, b0 = s / 4, sp = S.boss.round + 1;
+  for (let i = 0; i < n; i++) {
+    ent('sat', {hp: 1, mesh: 'cube', size: 1.7, col: 'c', b0, t0: t,
+      keys: k => { const c = core.keys(k), a = i / n * TAU + k * TAU / 16 * sp, r = k <= 0 ? 0 : 1; return [c[0] + Math.cos(a) * 14 * r * AX, c[1] + Math.sin(a) * 14 * r * AY, c[2] - 6]; }});
+  }
+}
+function bossFire(s, t, ch) {
+  if (!S.boss) return;
+  const st = s % 16, R = S.boss.round;
+  if ((st === 0 || st === 6 || (R && st === 10)) && S.ents.filter(e => e.kind === 'bullet' && !e.dead).length < 4 + R)
+    fireBullet(epos(S.boss.core, s / 4), s, t, 4, mf(ch.b + 12));
+}
+
+function stepEase(f) { return f < .4 ? 1 - Math.pow(1 - f / .4, 3) : 1; }
+function epos(e, b) {
+  if (e.kind === 'bullet') {
+    let u = (b - e.b0) / e.dur; if (u < 0) u = 0; if (e.locks > 0 && u > .88) u = .88; if (u > 1) u = 1;
+    return [e.p0[0] + (0 - e.p0[0]) * u, e.p0[1] + (-3 - e.p0[1]) * u, e.p0[2] + (4 - e.p0[2]) * u];
+  }
+  const x = b - e.b0, k = Math.floor(x), f = stepEase(x - k), A = e.keys(k), B = e.keys(k + 1);
+  return [A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f];
+}
+
+/* ---------- hits and kills (decided on the audio clock) ---------- */
+function hit(e, i, n, s, t) {
+  const tones = toneSet(zoneDef().chords[Math.floor(s / 16) % 4]);
+  hitFx(t, mf(tones[i % 6] + 12 * Math.floor(i / 6) + 12), e.sx);
+  if (e.dead) return;
+  e.hp--; e.locks--;
+  if (e.hp <= 0) { e.dead = true; kill(e, s, t, n); }
+  else at(t, () => burst(e, 5));
+}
+function kill(e, s, t, n) {
+  killFx(t);
+  let pts = 0;
+  const ch = zoneDef().chords[Math.floor(s / 16) % 4];
+  if (e.kind === 'drone') { S.kills++; S.progress++; S.flood = Math.min(FMAX, S.flood + 1); pts = 100 * n * e.hp0; }
+  else if (e.kind === 'bullet') pts = 20;
+  else if (e.kind === 'orb') { S.fid = Math.min(4, S.fid + 1); bus.lp.frequency.setTargetAtTime(FIDCUT[S.fid], t, .1); pts = 200; at(t, () => msg('Fidelity +1', '')); }
+  else if (e.kind === 'gate') { S.gate = null; pts = 1000; ch.n.forEach(m => pluck(t, mf(m + 12), .09, 3000, bus.sfx, 'sawtooth')); startBuild(s, t); }
+  else if (e.kind === 'sat') {
+    pts = 300;
+    if (S.boss && !S.ents.some(x => x.kind === 'sat' && !x.dead)) { S.boss.core.shield = false; at(t, () => msg('Shield down', 'Lock the core, many times')); }
+  } else if (e.kind === 'core') { pts = 5000; bossHit(s, t); }
+  at(t, () => {
+    e.deathT = t; S.score += pts; burst(e, e.kind === 'core' ? 60 : e.kind === 'gate' ? 40 : 14); buzz(e.kind === 'core' ? 120 : 12);
+  });
+}
+function bossHit(s, t) {
+  const B = S.boss;
+  if (B.round === 0) {
+    B.round = 1;
+    const core = ent('core', {hp: 18, mesh: 'icosa', size: 7, col: 'b', b0: B.core.b0, t0: t, shield: true, keys: B.core.keys});
+    B.core = core; spawnSats(s, t, 10);
+    at(t, () => msg('Round 2', ''));
+    return;
+  }
+  S.boss = null; S.mode = 'breakdown';
+  for (const e of S.ents) if (!e.dead && e.locks === 0) { e.dead = true; at(t, () => { e.deathT = t; burst(e, 8); }); }
+  const nb = Math.floor(s / 16) + 1;
+  S.bdEnd = (nb + 4) * 16;
+  const bonus = 10000 * (S.zi + 1) * S.fid;
+  crash(t, .35);
+  const tones = toneSet(zoneDef().chords[Math.floor(s / 16) % 4]);
+  for (let i = 0; i < 12; i++) { const ti = t + i * stepDur; const m = tones[5 - (i % 6)] + 24 - 12 * Math.floor(i / 6); pluck(ti, mf(m), .07, 4000, bus.sfx, 'triangle'); }
+  at(t, () => { S.score += bonus; S.dropT = t; msg('Zone clear', '+' + bonus.toLocaleString()); });
+  S.zi++;
+  if (S.zi % ZONES.length === 0) S.loop++;
+  S.tempoAt = {step: S.bdEnd, bpm: zoneDef().bpm + S.loop * 8};
+}
+
+/* ---------- input ---------- */
+const lockable = (e, now) => !e.dead && now >= e.t0 && e.hp - e.locks > 0 && !e.shield && e.ss > 0 && e.sz < 140 &&
+  e.sx > -20 && e.sx < W + 20 && e.sy > -20 && e.sy < H + 20;
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+  let u = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; u = Math.max(0, Math.min(1, u));
+  return Math.hypot(px - (ax + dx * u), py - (ay + dy * u));
+}
+function tryLock(now) {
+  if (!held || locks.length >= 8 || S.mode === 'dead') return;
+  for (const e of S.ents) {
+    if (locks.length >= 8) break;
+    if (!lockable(e, now)) continue;
+    if (e.lastLock && now - e.lastLock < stepDur * 1.5) continue;
+    const r = Math.max(26, e.ss * e.size * 1.25);
+    if (segDist(e.sx, e.sy, finger.x, finger.y, ret.x, ret.y) < r) {
+      e.locks++; e.lastLock = now; const i = locks.length; locks.push(e);
+      pendAt(nextStep, t => lockTick(t, i));
+    }
+  }
+}
+function release(now) {
+  held = false;
+  if (!S.running || S.mode === 'dead') { locks = []; return; }
+  if (!locks.length) { pendAt(nextStep, tickFx); return; }
+  const s0 = nextStep, n = locks.length, EX = CX, EY = H - SAFE_B - 70;
+  pendAt(s0, fireFx);
+  locks.forEach((e, i) => {
+    const hs = s0 + 1 + i;
+    S.proj.push({e, t0: now, t1: stepTime(hs), ox: EX, oy: EY, c: (Math.random() - .5) * 260});
+    pendAt(hs, t => hit(e, i, n, hs, t));
+  });
+  if (n === 8) pendAt(s0 + 9, t => { crash(t, .12); at(t, () => msg('Octet', '×8')); });
+  locks = [];
+}
+function flood(now) {
+  if (!S.running || S.flood < FMAX || S.mode !== 'play' && !S.boss) return;
+  S.flood = 0; locks.forEach(e => e.locks--); locks = [];
+  const ts = S.ents.filter(e => lockable(e, now)).sort((a, b) => a.sx - b.sx);
+  for (const e of ts) { while (locks.length < 16 && e.hp - e.locks > 0 && e.locks < 3) { e.locks++; locks.push(e); } }
+  msg('Flood', '');
+  held = true; release(now);
+}
+function pt(x, y, touch) {
+  finger = {x, y}; ret.x = x; ret.y = y - (touch ? 46 : 0);
+}
+function down(x, y, touch) {
+  if (!S.running || paused) return;
+  pt(x, y, touch); held = true;
+}
+cv.addEventListener('touchstart', e => {
+  e.preventDefault(); unlock();
+  touches = e.touches.length;
+  if (touches >= 2) { if (ac) flood(audioNow()); return; }
+  const tc = e.changedTouches[0]; down(tc.clientX, tc.clientY, true);
+}, {passive: false});
+cv.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const tc = e.touches[0]; if (tc && held) pt(tc.clientX, tc.clientY, true);
+}, {passive: false});
+const tend = e => {
+  e.preventDefault(); touches = e.touches.length;
+  if (held && touches === 0 && ac) release(audioNow());
+};
+cv.addEventListener('touchend', tend, {passive: false});
+cv.addEventListener('touchcancel', tend, {passive: false});
+let mouseDown = false;
+cv.addEventListener('mousedown', e => { mouseDown = true; down(e.clientX, e.clientY, false); });
+window.addEventListener('mousemove', e => { if (!finger || mouseDown || !held) pt(e.clientX, e.clientY, false); });
+window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; if (held && ac) release(audioNow()); } });
+window.addEventListener('keydown', e => { if (e.code === 'Space' && ac) { e.preventDefault(); flood(audioNow()); } });
+function unlock() { if (ac && ac.state === 'suspended' && !paused) ac.resume(); }
+
+/* ---------- overlays ---------- */
+let paused = false;
+try { S.best = +localStorage.getItem('quantize.best') || 0; } catch (e) { S.best = 0; }
+if (S.best) $('best').textContent = 'Best ' + S.best.toLocaleString();
+if (navigator.vibrate) $('hap').hidden = false;
+if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+  $('note').textContent = 'Sound on. Older iPhones: flip the silent switch off. Headphones help.';
+$('hap').onclick = () => { haptics = !haptics; $('hap').textContent = 'Haptics: ' + (haptics ? 'on' : 'off'); if (haptics) buzz(20); };
+function start() {
+  initAudio();
+  const go = () => { $('title').hidden = true; $('over').hidden = true; $('pb').hidden = false; newGame(); };
+  if (ac.state === 'suspended') ac.resume().then(go, go); else go();
+}
+$('go').onclick = start;
+$('again').onclick = start;
+function pause() {
+  if (!S.running || paused) return;
+  paused = true; ac.suspend(); $('pause').hidden = false; $('pb').hidden = true; held = false;
+}
+$('pb').onclick = pause;
+$('resume').onclick = () => { paused = false; $('pause').hidden = true; $('pb').hidden = false; ac.resume(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+function gameOver() {
+  S.running = false; clearInterval(timer); $('pb').hidden = true;
+  const best = Math.max(S.best || 0, S.score);
+  try { localStorage.setItem('quantize.best', String(best)); } catch (e) {}
+  $('ostats').textContent = S.score.toLocaleString() + ' points · zone ' + (S.zi + 1) + ', layer ' + S.layer + (best > (S.best || 0) ? ' · new best' : ' · best ' + best.toLocaleString());
+  S.best = best; $('over').hidden = false;
+}
+
+/* ---------- visuals ---------- */
+function msg(a, b) { S.msgs = [{a, b, t: performance.now()}]; }
+function burst(e, n) {
+  const P = TIERS[tier].parts; if (S.parts.length > P) S.parts.splice(0, S.parts.length - P);
+  const col = colOf(e.col);
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, v = 80 + Math.random() * 380;
+    S.parts.push({x: e.sx, y: e.sy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: .45 + Math.random() * .35, m: .8, c: col});
+  }
+  S.rings.push({x: e.sx, y: e.sy, r: Math.max(10, e.ss * e.size), l: 0, c: col});
+}
+const colOf = c => c === 'w' ? '#e8e8f0' : pal()[c];
+let camRoll = 0, cr = 1, sr = 0, camX = 0, camY = 0;
+function proj(x, y, z) {
+  x -= camX; y -= camY;
+  if (z < 1) return null;
+  const s = F / z, px = x * s, py = -y * s;
+  return [CX + px * cr - py * sr, CY + px * sr + py * cr, s];
+}
+function drawMesh(e, b, path) {
+  const M = MESH[e.mesh], p = epos(e, b);
+  const sb = Math.floor(b) + stepEase(b - Math.floor(b));
+  const ax = e.rot + sb * Math.PI / 4 * (e.id % 2 ? 1 : -1), ay = e.rot * .7 + b * .35;
+  const ca = Math.cos(ax), sa = Math.sin(ax), cb = Math.cos(ay), sb2 = Math.sin(ay);
+  const pr = [];
+  for (const v of M.v) {
+    let x = v[0] * e.size, y = v[1] * e.size, z = v[2] * e.size;
+    const y1 = y * ca - z * sa, z1 = y * sa + z * ca;
+    const x2 = x * cb + z1 * sb2, z2 = -x * sb2 + z1 * cb;
+    pr.push(proj(p[0] + x2, p[1] + y1, p[2] + z2));
+  }
+  const c = proj(p[0], p[1], p[2]);
+  if (c) { e.sx = c[0]; e.sy = c[1]; e.ss = c[2]; e.sz = p[2]; } else e.ss = 0;
+  for (const ed of M.e) { const A = pr[ed[0]], B = pr[ed[1]]; if (A && B) { path.moveTo(A[0], A[1]); path.lineTo(B[0], B[1]); } }
+}
+function stroke(path, col, w, glow) {
+  g.strokeStyle = col;
+  if (glow && TIERS[tier].glow) { g.globalAlpha = .22; g.lineWidth = w * 4; g.stroke(path); }
+  g.globalAlpha = 1; g.lineWidth = w; g.stroke(path);
+}
+
+let lastF = 0, acc = 0, cnt = 0, sinceChange = 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, lastF ? (ts - lastF) / 1000 : .016);
+  if (lastF && ts - lastF < 100) { acc += ts - lastF; cnt++; sinceChange++; }
+  lastF = ts;
+  if (cnt >= 90) {
+    const avg = acc / cnt; acc = 0; cnt = 0;
+    if (avg > 24 && tier > 0 && sinceChange > 90) { tier--; ceilTier = tier; sinceChange = 0; resize(); }
+    else if (avg < 12 && tier < ceilTier && sinceChange > 600) { tier++; sinceChange = 0; resize(); }
+  }
+  const live = S.running && ac;
+  if (live && !paused) scheduler();
+  const now = live ? audioNow() : ts / 1000;
+  if (live) while (evq.length && evq[0].t <= now) evq.shift().fn();
+  const b = live ? Math.max(0, posSteps(now)) / 4 : ts / 1000 * 2;
+  const P = pal(), L = S.running ? S.layer : 3;
+
+  camRoll = .07 * Math.sin(b * Math.PI / 16); cr = Math.cos(camRoll); sr = Math.sin(camRoll);
+  camX = Math.sin(b * Math.PI / 8) * 2; camY = Math.cos(b * Math.PI / 16) * 1.5;
+  const kf = live ? Math.exp(-Math.max(0, now - S.kickT) * 7) : Math.pow(1 - (b % 1), 4);
+  const hurt = live ? Math.exp(-Math.max(0, now - S.hurtT) * 3) : 0;
+  const dropf = live ? Math.exp(-Math.max(0, now - S.dropT) * 2) : 0;
+  let shake = hurt * 10;
+  if (S.running && S.fid <= 2) shake += (3 - S.fid) * 1.2;
+  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
+  if (shake) g.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  g.fillStyle = P.a; g.globalAlpha = .05 * kf + .25 * dropf; g.fillRect(-20, -20, W + 40, H + 40); g.globalAlpha = 1;
+  g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+
+  /* environment: rings pass the camera exactly on each beat */
+  const D = 22, fb = b % 1, sides = (S.running && S.boss) ? 12 : zoneDef().sides, RX = 26 * AX, RY = 26 * AY;
+  for (let k = 0; k < 11; k++) {
+    const z = (k + 1 - fb) * D, path = new Path2D();
+    let first = true;
+    for (let i = 0; i <= sides; i++) {
+      const a = i / sides * TAU + Math.PI / sides + (S.running ? 0 : b * .05);
+      const q = proj(Math.cos(a) * RX + camX * .6, Math.sin(a) * RY + camY * .6, z);
+      if (!q) { first = true; continue; }
+      if (first) { path.moveTo(q[0], q[1]); first = false; } else path.lineTo(q[0], q[1]);
+    }
+    g.globalAlpha = 1;
+    const al = Math.max(0, 1 - z / (11 * D)) * (.35 + .5 * kf * (k === 0 ? 1 : .4));
+    g.strokeStyle = (k + Math.floor(b)) % 4 === 0 ? P.b : P.a; g.globalAlpha = al; g.lineWidth = 1.4; g.stroke(path);
+  }
+  g.globalAlpha = 1;
+  if (L >= 3) {
+    const path = new Path2D(), ys = [];
+    if (L >= 3) ys.push(-RY * .8);
+    if (L >= 5) ys.push(RY * .8);
+    for (const y0 of ys) {
+      for (let x = -3; x <= 3; x++) { const a = proj(x * RX / 3.5 + camX * .6, y0 + camY * .6, 8), c = proj(x * RX / 3.5 + camX * .6, y0 + camY * .6, 240); if (a && c) { path.moveTo(a[0], a[1]); path.lineTo(c[0], c[1]); } }
+      for (let k = 0; k < 14; k++) { const z = (k + 1 - (b * 2 % 1)) * D / 2 + 4, a = proj(-RX + camX * .6, y0 + camY * .6, z), c = proj(RX + camX * .6, y0 + camY * .6, z); if (a && c) { path.moveTo(a[0], a[1]); path.lineTo(c[0], c[1]); } }
+    }
+    if (L >= 7) for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + b * .25, p = proj(Math.cos(a) * RX * 2, Math.sin(a) * RY * 2, 30), q = proj(0, 0, 300); if (p && q) { path.moveTo(p[0], p[1]); path.lineTo(q[0], q[1]); } }
+    g.globalAlpha = .16 + .2 * kf; g.strokeStyle = P.a; g.lineWidth = 1; g.stroke(path); g.globalAlpha = 1;
+  }
+  { // stars stream at the rail speed
+    const path = new Path2D(), sp = D * (live ? 4 / (stepDur * 16) : 2) * dt;
+    for (const s of stars) {
+      s[2] -= sp; if (s[2] < 2) { s[2] += 200; s[0] = (Math.random() - .5) * 120; s[1] = (Math.random() - .5) * 120; }
+      const a = proj(s[0], s[1], s[2]), c = proj(s[0], s[1], s[2] + 3 + kf * 6);
+      if (a && c) { path.moveTo(a[0], a[1]); path.lineTo(c[0], c[1]); }
+    }
+    g.globalAlpha = .5; g.strokeStyle = P.c; g.lineWidth = 1; g.stroke(path); g.globalAlpha = 1;
+  }
+
+  if (live) {
+    /* entities */
+    const paths = {};
+    S.ents = S.ents.filter(e => !(e.deathT && now >= e.deathT + .05) && !(e.dead && !e.deathT && now > (e.t0 || 0) + 120));
+    for (const e of S.ents) {
+      if (now < e.t0 || (e.deathT && now >= e.deathT)) continue;
+      const pth = paths[e.col] || (paths[e.col] = new Path2D());
+      drawMesh(e, b, pth);
+      if (e.shield && e.ss) { const sp = new Path2D(); sp.arc(e.sx, e.sy, e.ss * e.size * 1.5, 0, TAU); g.globalAlpha = .35 + .3 * kf; g.strokeStyle = P.c; g.lineWidth = 1.5; g.stroke(sp); g.globalAlpha = 1; }
+    }
+    for (const c in paths) stroke(paths[c], colOf(c), c === 'b' ? 1.8 : 1.5, 1);
+
+    tryLock(now);
+
+    /* projectiles: bezier lasers that arrive exactly on their 16th */
+    const pp = new Path2D();
+    S.proj = S.proj.filter(p => now < p.t1);
+    for (const p of S.proj) {
+      const u1 = Math.max(0, Math.min(1, (now - p.t0) / Math.max(.01, p.t1 - p.t0))), u0 = Math.max(0, u1 - .22);
+      const cx = p.ox + p.c, cy = p.oy - H * .35;
+      for (let j = 0; j <= 6; j++) {
+        const u = u0 + (u1 - u0) * j / 6, a = (1 - u) * (1 - u), m = 2 * u * (1 - u), z = u * u;
+        const x = a * p.ox + m * cx + z * p.e.sx, y = a * p.oy + m * cy + z * p.e.sy;
+        if (j) pp.lineTo(x, y); else pp.moveTo(x, y);
+      }
+    }
+    stroke(pp, P.c, 2, 1);
+
+    /* particles + rings */
+    const kp = new Path2D();
+    S.parts = S.parts.filter(p => (p.l -= dt) > 0);
+    for (const p of S.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .94; p.vy *= .94; kp.moveTo(p.x, p.y); kp.lineTo(p.x - p.vx * .03, p.y - p.vy * .03); }
+    stroke(kp, P.c, 1.5, 0);
+    S.rings = S.rings.filter(r => (r.l += dt) < .4);
+    for (const r of S.rings) { const rp = new Path2D(); rp.arc(r.x, r.y, r.r + r.l * 260, 0, TAU); g.globalAlpha = 1 - r.l / .4; g.strokeStyle = r.c; g.lineWidth = 2; g.stroke(rp); }
+    g.globalAlpha = 1;
+
+    /* locks */
+    const lp = new Path2D(), seen = {};
+    for (const e of locks) {
+      if (seen[e.id]) continue; seen[e.id] = 1;
+      const r = Math.max(16, e.ss * e.size * 1.2), q = r * .4;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(c => { const x = e.sx + c[0] * r, y = e.sy + c[1] * r; lp.moveTo(x - c[0] * q, y); lp.lineTo(x, y); lp.lineTo(x, y - c[1] * q); });
+      lp.moveTo(ret.x, ret.y); lp.lineTo(e.sx, e.sy);
+    }
+    stroke(lp, P.c, 1.6, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.font = '700 13px "Chakra Petch",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = P.c;
+    for (const id in seen) { const e = S.ents.find(x => x.id === +id); if (e && e.locks > 1) g.fillText('×' + e.locks, e.sx, e.sy - Math.max(16, e.ss * e.size * 1.2) - 10); }
+
+    /* reticle */
+    if (held || !('ontouchstart' in window)) {
+      const sb = Math.floor(b) + stepEase(b - Math.floor(b)), ang = sb * Math.PI / 4, r = 18 + 4 * kf, rp = new Path2D();
+      for (let i = 0; i < 4; i++) {
+        const a = ang + i * Math.PI / 2, x = ret.x + Math.cos(a) * r, y = ret.y + Math.sin(a) * r;
+        rp.moveTo(x + Math.cos(a + 2.4) * 8, y + Math.sin(a + 2.4) * 8); rp.lineTo(x, y); rp.lineTo(x + Math.cos(a - 2.4) * 8, y + Math.sin(a - 2.4) * 8);
+      }
+      for (let i = 0; i < 8; i++) { const a = -Math.PI / 2 + i * TAU / 8, rr = r + 9; if (i < locks.length) { rp.moveTo(ret.x + Math.cos(a) * rr, ret.y + Math.sin(a) * rr); rp.lineTo(ret.x + Math.cos(a) * (rr + 5), ret.y + Math.sin(a) * (rr + 5)); } }
+      g.globalCompositeOperation = 'lighter'; stroke(rp, locks.length === 8 ? P.b : P.c, 2, 1); g.globalCompositeOperation = 'source-over';
+    }
+    hud(now, kf);
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  if (hurt > .01) { g.fillStyle = 'rgba(255,30,70,' + (hurt * .35).toFixed(3) + ')'; g.fillRect(-20, -20, W + 40, H + 40); }
+  if (S.running && S.fid <= 2) {
+    g.fillStyle = 'rgba(0,0,0,' + (.12 * (3 - S.fid)).toFixed(2) + ')';
+    for (let y = (ts / 40) % 4; y < H; y += 4) g.fillRect(0, y, W, 1.5);
+  }
+}
+
+function hud(now, kf) {
+  const P = pal(), top = SAFE_T + 18, bot = H - SAFE_B;
+  S.shown += (S.score - S.shown) * .2; if (Math.abs(S.score - S.shown) < 1) S.shown = S.score;
+  g.font = '700 17px "Chakra Petch",system-ui,sans-serif'; g.textBaseline = 'middle'; g.fillStyle = P.c;
+  g.textAlign = 'left'; g.fillText(Math.round(S.shown).toLocaleString(), 16, top + 4);
+  g.font = '500 14px "Chakra Petch",system-ui,sans-serif'; g.textAlign = 'right';
+  g.fillText('Zone ' + (S.zi + 1) + ' · ' + (S.mode === 'breakdown' ? 'Clear' : S.layer === 8 ? 'Boss' : 'Layer ' + S.layer), W - 56, top + 4);
+  if (S.layer < 8 && S.mode === 'play') { // progress to the gate
+    const pw = Math.min(260, W - 32), px = CX - pw / 2, y = top + 26;
+    g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(px, y, pw, 3);
+    g.fillStyle = S.dropStep > 0 ? P.b : P.a; g.fillRect(px, y, pw * (S.dropStep > 0 ? 1 : Math.min(1, S.progress / S.need)), 3);
+  }
+  // emitter: fidelity ring (4 arcs) + flood ring
+  const ex = CX, ey = bot - 70, r = 20 + 3 * kf;
+  g.lineWidth = 3; g.lineCap = 'butt';
+  for (let i = 0; i < 4; i++) {
+    g.beginPath(); g.arc(ex, ey, r, -Math.PI / 2 + i * Math.PI / 2 + .12, -Math.PI / 2 + (i + 1) * Math.PI / 2 - .12);
+    g.strokeStyle = i < S.fid ? P.a : 'rgba(255,255,255,.12)'; g.stroke();
+  }
+  g.lineWidth = 2; g.beginPath(); g.arc(ex, ey, r + 8, -Math.PI / 2, -Math.PI / 2 + TAU * S.flood / FMAX);
+  g.strokeStyle = S.flood >= FMAX ? P.b : 'rgba(255,255,255,.35)'; g.stroke();
+  g.beginPath(); g.moveTo(ex, ey - 7); g.lineTo(ex + 6, ey); g.lineTo(ex, ey + 7); g.lineTo(ex - 6, ey); g.closePath(); g.fillStyle = P.c; g.fill();
+  g.lineCap = 'round';
+  if (S.flood >= FMAX) { g.font = '700 13px "Chakra Petch",system-ui,sans-serif'; g.textAlign = 'center'; g.fillStyle = P.b; g.fillText('Flood ready · two fingers', ex, ey - r - 22); }
+  const m = S.msgs[0];
+  if (m) {
+    const age = (performance.now() - m.t) / 1000;
+    if (age > 1.8) S.msgs = [];
+    else {
+      g.globalAlpha = Math.min(1, (1.8 - age) * 2.5); g.textAlign = 'center'; g.fillStyle = P.c;
+      g.font = '700 ' + Math.round(Math.min(46, W / 9)) + 'px "Chakra Petch",system-ui,sans-serif'; g.fillText(m.a, CX, H * .24);
+      if (m.b) { g.font = '500 15px "Chakra Petch",system-ui,sans-serif'; g.fillStyle = P.a; g.fillText(m.b, CX, H * .24 + 34); }
+      g.globalAlpha = 1;
+    }
+  }
+}
+
+resize();
+requestAnimationFrame(frame);
+window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }};
+}
+</script>
+</body>
+</html>
