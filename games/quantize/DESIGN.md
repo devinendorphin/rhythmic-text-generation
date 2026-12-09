@@ -5,7 +5,7 @@ An original rail shooter for phones that reuses the *structural* idea behind Rez
 live-generated electronic track. Rez's name, avatar, characters, story, music, levels and look are
 not used here.
 
-Play: open `index.html` in a phone browser (or the published artifact link).
+Play: the published artifact link, or serve this folder over HTTP (`python -m http.server`) and open it on a phone.
 Touch and drag across shapes to lock (max 8), lift to fire. Two-finger tap
 fires FLOOD when the ring is full. Desktop: mouse, Space for FLOOD.
 
@@ -102,9 +102,82 @@ functions of *beat number*, so their positions can't drift from the music.
 Input is the one thing that arrives in real time. A lock is queued onto the next
 unscheduled step, and a release assigns impacts to the following consecutive steps.
 
-## 5. Known limits
+## 5. Version 2: updating it for the present day, for any phone
 
-- Input-to-sound delay is up to one 16th, plus ~120 ms lookahead, plus the
-  device's output latency. Bluetooth headphones add 150–250 ms the game can't
-  see. A tap-along calibration screen would fix this. It isn't built yet.
+Each change below runs on every phone that runs version 1. None needs new hardware,
+WebGL or a network connection beyond the page itself.
+
+### 5a. Audio sync (Sync audio)
+
+In 2001 everyone played on a wired TV. Today most phone players wear Bluetooth
+earbuds, which add roughly 150–250 ms. That breaks the core promise that
+your hit lands on the beat. The game plays 24 clicks at 90 BPM with **no visual
+cue** and records your taps. It drops the first four (finding the pulse), takes each
+tap's distance from the last click, and keeps the **median**. It refuses the
+result if the taps scatter more than ±60 ms (median absolute deviation). The offset replaces
+the device's self-reported latency for everything visual, so targets explode
+when you *hear* them. It is stored per device.
+
+Checked in headless Chromium against exact beat times: injected offsets of 150 and
+280 ms were recovered to within 0.1 ms once the test harness's own timer jitter
+was removed.
+
+### 5b. The grid itself is a groove
+
+The clock runs at 24 ticks per beat (MIDI's classic resolution). A *groove* is
+the set of tick positions inside a beat where anything may land, including the
+player's locks and hits:
+
+| Zone | Groove | Positions per beat | Feel |
+|------|--------|-------------------|------|
+| 1 Carrier, 124 BPM | straight 16ths | 0, 6, 12, 18 | four on the floor |
+| 2 Sideband, 130 BPM | 2-step swing | 0, 7, 12, 19 | UK garage: off-16ths late by 58% swing; kick on 1 and the "and" of 3 |
+| 3 Overtone, 140 BPM | club triplets | 0, 8, 16 | Jersey club bounce: kicks 1, 2, 3, then the triplet stutter |
+
+So an 8-lock release *swings* in zone 2 and *bounces* in triplets in zone 3. The
+quantization trick from §1 now carries style, not just correctness. Every boss
+switches to **half-time** drums, the drop's classic contrast move. The automated
+playtest checked every pending event in all three zones: none fell off its groove's grid.
+
+### 5c. Text levels (Play a text)
+
+Paste any text, or pick Blake, Shakespeare, Austen or consonant noise.
+
+- **Its stress pattern is the drum track.** One syllable sounds on every second
+  grid slot: a pitched tom on beats (louder for primary stress), a rim click on
+  offbeats. Each line is padded to whole bars. In text levels the DJ's four-on-the-floor kick
+  waits until layer 3, so layers 1–2 are the text's own rhythm, bare.
+- **Its words are the targets.** Each line flies in as a row in reading order.
+  Hit points = syllables (max 4), and each hit *sings* that syllable:
+  stressed syllables play high and loud, unstressed ones low and soft. Lock a whole
+  line and release, and you hear its stress contour as a melody on the grid. A
+  word's label swells when its syllable sounds in the drums. The current line runs
+  along the bottom with the sounding word lit.
+- **Same rules as the toolkit.** `stress.js` is a line-for-line port of
+  `musicality.phonology`: first CMUdict pronunciation, monosyllabic function
+  words demoted, and OOV words get the vowel-group count with an alternating 1-0
+  guess. `tests/test_quantize_stress.py` checks the port against the Python on
+  Tyger, Sonnet 18, Austen and the consonant-noise case. `cmu-stress.txt` (1 MB,
+  about 380 KB gzipped, loaded only when the text screen opens) is built by
+  `tools/build_stress_dict.py`.
+- **Coverage first, per CLAUDE.md.** Before play, the screen shows dictionary
+  coverage, word, line and stress-density counts, and every guessed word. Below 80% it
+  warns that the beat is mostly the guesser's: consonant noise scores 0% and plays as
+  a perfect pulse, the same artefact as the corrected standing finding. In play,
+  guessed words are silver with a "?" and coverage stays on the HUD.
+
+What this makes audible: Tyger (stress density 0.55, trochaic tetrameter) plays as
+a steady, almost house-like tom pattern. The Austen sentence (0.36) plays as a
+broken, syncopated one. That's the thesis of the repo, played as a game.
+
+## 6. Known limits
+
+- Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus
+  the output delay. Sync makes visuals match what you hear, but it can't make sound
+  arrive sooner.
 - Tested only in headless Chromium at phone sizes, not on physical old phones.
+  The mix has not been heard by the person who built it.
+- Long prose lines are split at clause punctuation or hard at 14 syllables.
+  That's a playability choice, not a prosodic claim.
+- Text levels need `cmu-stress.txt` beside `index.html` (served over HTTP; opening
+  the file directly from disk blocks the fetch).
