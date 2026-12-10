@@ -143,32 +143,79 @@ playtest checked every pending event in all three zones: none fell off its groov
 
 Paste any text, or pick Blake, Shakespeare, Austen or consonant noise.
 
-- **Its stress pattern is the drum track.** One syllable sounds on every second
-  grid slot: a pitched tom on beats (louder for primary stress), a rim click on
-  offbeats. Each line is padded to whole bars. In text levels the DJ's four-on-the-floor kick
-  waits until layer 3, so layers 1–2 are the text's own rhythm, bare.
+- **Its stress pattern is the drum track, timed by predicted duration.** A pitched
+  tom on beats (louder for primary stress, ringing as long as the syllable), a rim
+  click on offbeats. In text levels the DJ's four-on-the-floor kick waits until
+  layer 3, so layers 1–2 are the text's own rhythm, bare. Timing (§5d) replaced the
+  first version's equal 8th notes.
 - **Its words are the targets.** Each line flies in as a row in reading order.
   Hit points = syllables (max 4), and each hit *sings* that syllable:
   stressed syllables play high and loud, unstressed ones low and soft. Lock a whole
   line and release, and you hear its stress contour as a melody on the grid. A
   word's label swells when its syllable sounds in the drums. The current line runs
   along the bottom with the sounding word lit.
-- **Same rules as the toolkit.** `stress.js` is a line-for-line port of
-  `musicality.phonology`: first CMUdict pronunciation, monosyllabic function
+- **Same rules as the toolkit.** `prosody.js` ports `musicality.phonology`'s
+  stress rules line for line: first CMUdict pronunciation, monosyllabic function
   words demoted, and OOV words get the vowel-group count with an alternating 1-0
   guess. `tests/test_quantize_stress.py` checks the port against the Python on
-  Tyger, Sonnet 18, Austen and the consonant-noise case. `cmu-stress.txt` (1 MB,
-  about 380 KB gzipped, loaded only when the text screen opens) is built by
-  `tools/build_stress_dict.py`.
+  Tyger, Sonnet 18, Austen and the consonant-noise case. `cmu-phones.txt` (2.2 MB,
+  about 760 KB gzipped, loaded only when the text screen opens) holds the first
+  pronunciation of every word and is built by `tools/build_phones_dict.py`.
 - **Coverage first, per CLAUDE.md.** Before play, the screen shows dictionary
-  coverage, word, line and stress-density counts, and every guessed word. Below 80% it
+  coverage, word, line and stress-density counts, the predicted speaking rate, a
+  duration strip for the first two lines, and every guessed word. Below 80% it
   warns that the beat is mostly the guesser's: consonant noise scores 0% and plays as
   a perfect pulse, the same artefact as the corrected standing finding. In play,
   guessed words are silver with a "?" and coverage stays on the HUD.
 
-What this makes audible: Tyger (stress density 0.55, trochaic tetrameter) plays as
-a steady, almost house-like tom pattern. The Austen sentence (0.36) plays as a
-broken, syncopated one. That's the thesis of the repo, played as a game.
+### 5d. Syllable timing: predicted durations, quantized
+
+Text carries no durations; only a recording does. The closest text-only stand-in
+is a speech-synthesis duration model, so `prosody.js` implements one after
+**Klatt (1979)**. Each phoneme has an inherent and a minimum duration, and rules
+scale the compressible part:
+
+- clause-final lengthening and non-phrase-final shortening
+- non-word-final and polysyllabic shortening
+- non-initial-consonant shortening
+- unstressed shortening
+- the voicing of the following consonant
+- consonant clusters and aspiration
+- a 200 ms pause at each line end
+
+Each level line is treated as one phrase. The labels say **predicted, not
+measured** everywhere they appear. The phoneme table and rule constants are from
+memory of the published model: check them against Klatt 1979 / Allen, Hunnicutt &
+Klatt 1987 before citing a number. One constant is a deliberate simplification:
+the voicing effect is halved away from the phrase end.
+
+Placing it on the grid:
+
+1. Each syllable's beat is its **vowel onset**. A syllable's perceptual center sits
+   near the vowel, not the first consonant.
+2. Predicted time is scaled so the text's *average* syllable lasts an 8th note
+   (12 ticks), whatever the tempo.
+3. Each onset snaps to the nearest slot of the zone's groove. A collision pushes
+   the later syllable to the next free slot. The line pads to whole bars.
+
+So the swing zone now swings the text and the club zone puts it in triplets.
+Quantizing speech timing onto a groove is the game's whole trick, applied to the
+text itself.
+
+Tests check the model against known phonetic facts:
+
+- "bead" is longer than "beat", and "bees" longer than "bead" (voicing)
+- phrase-final syllables are longer than the same word medially
+- "speed" has a longer vowel than "speedy"
+- stressed vowels outlast unstressed ones
+- predicted prose rate falls in the 3–7 syllables/s band of read English (Austen: 5.4)
+
+**This corrected an earlier observation.** With equal 8ths, Tyger's four stresses
+fell exactly on beats 1–4, and I described it as "almost house-like". With
+predicted durations, "burning" compresses (polysyllabic shortening) and BRIGHT
+lands on beat 2¾. The regularity came from the equal-duration simplification. The
+Klatt model has no stress-timing compensation, so it can't say whether a reader
+would stretch the line back onto the beat. A recorded reading could.
 
 ## 6. Known limits
 
@@ -179,5 +226,8 @@ broken, syncopated one. That's the thesis of the repo, played as a game.
   The mix has not been heard by the person who built it.
 - Long prose lines are split at clause punctuation or hard at 14 syllables.
   That's a playability choice, not a prosodic claim.
-- Text levels need `cmu-stress.txt` beside `index.html` (served over HTTP; opening
+- Durations are a 1979 rule model's predictions for one idealized reader, with
+  every line read as its own phrase. A line just over a bar long pads to two bars,
+  leaving a long rest.
+- Text levels need `cmu-phones.txt` beside `index.html` (served over HTTP; opening
   the file directly from disk blocks the fetch).

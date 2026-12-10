@@ -43,6 +43,13 @@ textarea:focus{outline:none;border-color:#35e8ff}
 #cov{min-height:3em;text-align:left;width:100%}
 #cov b{color:#fff27a;font-weight:700}
 #cov .warn{color:#ff3fb4}
+.strip{width:100%;margin:10px 0 2px}
+.srow{display:flex;gap:3px;margin:8px 0 0}
+.sw{flex-basis:0;min-width:0;display:flex;flex-direction:column}
+.sb{display:flex;gap:1px;height:14px}
+.sb span{flex-basis:0;min-width:2px;background:rgba(53,232,255,.28);border-radius:1px}
+.sb span.on{background:#35e8ff}
+.sl{font-size:13px;color:#a59cc6;white-space:nowrap;overflow:hidden;margin-top:2px}
 #pad{width:min(62vw,240px);height:min(62vw,240px);border-radius:50%;border:3px solid #35e8ff;margin:10px auto 14px;display:flex;
   align-items:center;justify-content:center;font-size:15px;color:#35e8ff;touch-action:none;transition:transform .08s}
 #pad.hit{transform:scale(.94);background:rgba(53,232,255,.12)}
@@ -79,7 +86,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
 
 <div class="ov" id="textov" hidden><div class="col">
   <h2>Play a text</h2>
-  <p>Its stress pattern becomes the drum track. Its words become the targets: one hit per syllable, and stressed syllables sing higher.</p>
+  <p>Its stress pattern becomes the drum track, timed by each syllable's predicted length. Its words become the targets: one hit per syllable, and stressed syllables sing higher.</p>
   <div class="row">
     <button class="chip" data-p="tyger">Blake</button>
     <button class="chip" data-p="sonnet">Shakespeare</button>
@@ -117,7 +124,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
   <button id="totitle" class="ghost" style="margin-top:12px">Title</button>
 </div></div>
 
-<script src="stress.js"></script>
+<script src="prosody.js"></script>
 <script>
 {
 'use strict';
@@ -262,8 +269,9 @@ function kick(t, v) {
   const dg = bus.duck.gain; dg.setValueAtTime(.3, t); dg.linearRampToValueAtTime(1, t + .22);
   at(t, () => { S.kickT = t; });
 }
-function tom(t, f, v) {
-  const o = osc('sine', f * 2.2, t, .26, eg(t, v, .002, .24, bus.music)); o.frequency.exponentialRampToValueAtTime(f, t + .09);
+function tom(t, f, v, len) {
+  const L = Math.max(.08, Math.min(.45, len || .24));
+  const o = osc('sine', f * 2.2, t, L + .02, eg(t, v, .002, L, bus.music)); o.frequency.exponentialRampToValueAtTime(f, t + Math.min(.09, L * .6));
   noise(t, .03, v * .3, 'bandpass', 1800, 1, bus.music);
   at(t, () => { S.kickT = t; });
 }
@@ -345,7 +353,7 @@ function newGame(text) {
   S = {running: true, zi: 0, loop: 0, layer: 1, fid: 4, score: 0, shown: 0, kills: 0, progress: 0, need: needFor(1),
     gate: null, boss: null, dropStep: -1, mode: 'play', bdEnd: -1, introUntil: text ? 0 : 2, flood: 0, ents: [], proj: [], parts: [], rings: [], msgs: [],
     kickT: -9, hurtT: -9, dropT: -9, tempoAt: null, best: S.best || 0,
-    text: text ? {lines: text.lines, cov: text.cov, li: 0} : null, line: null};
+    text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0} : null, line: null};
   locks = []; held = false; evq = []; pend = {};
   resetBus();
   nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / ZONES[0].bpm / TPB;
@@ -426,30 +434,43 @@ function music(s, t, bar, slot, spb, ch) {
   if (build) { if (lastBar) snare(t, .06 + .3 * (1 - (S.dropStep - s) / TPBAR)); else if (slot % spb === 0) snare(t, .1); }
 }
 
-/* text levels: one syllable every second grid slot; the line is padded to whole bars */
+/* text levels: each syllable lands where its vowel begins in the predicted
+   speech timing, scaled so the text's average syllable lasts an 8th note
+   (12 ticks), then quantized to the zone's groove. The line is padded to whole bars. */
+function snapSlot(tk, G) {
+  const b = Math.floor(tk / TPB) * TPB; let best = 0, bd = 1e9;
+  [-TPB, 0, TPB].forEach(o => G.ticks.forEach(gt => { const c = b + o + gt, d = Math.abs(c - tk); if (c >= 0 && d < bd) { bd = d; best = c; } }));
+  return best;
+}
 function nextLine(s, t) {
-  const T = S.text, G = groove(), spb = G.ticks.length;
+  const T = S.text, G = groove();
   if (T.li > 0 && T.li % T.lines.length === 0) at(t, () => msg('From the top', ''));
   const Ln = T.lines[T.li % T.lines.length]; T.li++;
-  const syls = [];
-  Ln.words.forEach((w, wi) => w.d.forEach((d, j) => syls.push({wi, d, m: w.m[j], j})));
-  const bars = Math.max(1, Math.ceil(syls.length * 2 / (4 * spb)));
-  const map = {};
-  syls.forEach((y, i) => { const sl = i * 2, tk = s + Math.floor(sl / spb) * TPB + G.ticks[sl % spb]; y.tick = tk; map[tk] = y; });
+  const tm = Ln.timing, tpm = 12 / T.meanSyl, o0 = tm.syls.length ? tm.syls[0].onset : 0, syls = [], map = {};
+  let prev = -1;
+  tm.syls.forEach(y => {
+    const w = Ln.words[y.wi];
+    let tk = snapSlot(Math.round((y.onset - o0) * tpm), G);
+    if (tk <= prev) { tk = prev + 1; while (G.ticks.indexOf(tk % TPB) < 0) tk++; } // collision: next free slot
+    prev = tk;
+    const z = {wi: y.wi, j: y.j, d: w.d[y.j], m: w.m[y.j], tick: s + tk, len: y.dur * tpm * tickDur};
+    syls.push(z); map[s + tk] = z;
+  });
+  const bars = Math.max(1, Math.ceil(Math.max(prev + 1, Math.round((tm.total - o0) * tpm)) / TPBAR));
   S.line = {start: s, end: s + bars * TPBAR, syls, map, words: Ln.words, ents: []};
   if (S.mode !== 'play' || S.boss) return;
   const n = Ln.words.length, per = W < H ? 3 : 5, rows = Math.ceil(n / per), b0 = s / TPB, life = bars * 4 + 3;
   Ln.words.forEach((w, i) => {
     const row = Math.floor(i / per), inRow = Math.min(per, n - row * per), col = i - row * per;
     const nx = inRow > 1 ? -.72 + 1.44 * col / (inRow - 1) : 0, ny = .55 - row * (rows > 3 ? .24 : .3);
-    S.line.ents[i] = ent('drone', {hp: Math.min(4, w.d.length), mesh: SYLMESH[Math.min(4, w.d.length)], size: 1.5 + .35 * Math.min(4, w.d.length),
+    S.line.ents[i] = ent('drone', {hp: Math.max(1, Math.min(4, w.d.length)), mesh: SYLMESH[Math.min(4, w.d.length)], size: 1.5 + .35 * Math.min(4, w.d.length),
       col: w.oov ? 'w' : 'a', b0, t0: t, word: w, shooter: S.layer >= 2, gone: s + (life + 3) * TPB,
       keys: lifeWrap(k => [(nx + (k % 2 ? .04 : -.04)) * SPX(), ny * SPY(), 50 + row * 4], life)});
   });
 }
 function textDrum(y, s, t) {
   const root = chordAt(s).b;
-  if (y.m === 1) tom(t, mf(root + (y.d === 1 ? 12 : 7)), y.d === 1 ? .7 : .45);
+  if (y.m === 1) tom(t, mf(root + (y.d === 1 ? 12 : 7)), y.d === 1 ? .7 : .45, y.len);
   else rim(t, .12);
   const e = S.line && S.line.ents[y.wi];
   if (e) at(t, () => { e.sing = t; });
@@ -742,7 +763,7 @@ let DICT = null, dictLoading = false, anaTimer = 0, analysis = null;
 function loadDict() {
   if (DICT || dictLoading) return;
   dictLoading = true; $('cov').textContent = 'Loading pronunciation dictionary…';
-  fetch('cmu-stress.txt').then(r => {
+  fetch('cmu-phones.txt').then(r => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (!r.body || !r.body.getReader || !window.TextDecoder) return r.text();
     const rd = r.body.getReader(), dec = new TextDecoder(); let txt = '', got = 0;
@@ -764,12 +785,35 @@ function analyze() {
   const lines = QStress.levelLines(text, DICT, 14), ws = QStress.words(text), oov = [];
   lines.forEach(l => l.words.forEach(w => { if (w.oov && oov.indexOf(w.w.toLowerCase()) < 0) oov.push(w.w.toLowerCase()); }));
   const seq = QStress.textStressSequence(text, DICT), dens = seq.length ? seq.reduce((a, b) => a + b, 0) / seq.length : 0;
-  analysis = {lines, cov};
+  let nSyl = 0, ms = 0;
+  lines.forEach(l => { nSyl += l.timing.syls.length; ms += l.timing.speech; });
+  analysis = {lines, cov, meanSyl: nSyl ? ms / nSyl : 200};
   const p1 = document.createElement('div'), b = document.createElement('b');
   b.textContent = (cov * 100).toFixed(1) + '% dictionary coverage';
   p1.appendChild(b);
   p1.appendChild(document.createTextNode(' · ' + ws.length + ' words · ' + lines.length + ' lines · stress density ' + dens.toFixed(2)));
   el.appendChild(p1);
+  if (nSyl) {
+    const pr = document.createElement('div');
+    pr.textContent = 'Predicted ' + (nSyl / ms * 1000).toFixed(1) + ' syllables/s. Durations come from a Klatt-style rule model: predicted, not measured. Bars below: each syllable\'s length, bright = stressed.';
+    el.appendChild(pr);
+    const strip = document.createElement('div'); strip.className = 'strip';
+    lines.slice(0, 2).forEach(l => {
+      const row = document.createElement('div'); row.className = 'srow';
+      l.words.forEach((w, wi) => {
+        const ys = l.timing.syls.filter(y => y.wi === wi);
+        if (!ys.length) return;
+        const we = document.createElement('div'), bars = document.createElement('div'), lab = document.createElement('div');
+        we.className = 'sw'; bars.className = 'sb'; lab.className = 'sl';
+        we.style.flexGrow = ys.reduce((a, y) => a + y.dur, 0);
+        ys.forEach(y => { const c = document.createElement('span'); c.style.flexGrow = y.dur; if (w.m[y.j]) c.className = 'on'; bars.appendChild(c); });
+        lab.textContent = w.w; we.appendChild(bars); we.appendChild(lab); row.appendChild(we);
+      });
+      const gap = document.createElement('div'); gap.className = 'sw'; gap.style.flexGrow = 200; row.appendChild(gap);
+      strip.appendChild(row);
+    });
+    el.appendChild(strip);
+  }
   if (oov.length) {
     const p2 = document.createElement('div');
     p2.textContent = 'Guessed (not in CMUdict, shown silver in play): ' + oov.slice(0, 12).join(', ') + (oov.length > 12 ? '…' : '');

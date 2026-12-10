@@ -9,7 +9,7 @@ phonological core.
 
 ## Repo-specific discipline
 
-- **Run the tests:** `pip install -e ".[dev]" && python -m pytest tests/` (44 tests
+- **Run the tests:** `pip install -e ".[dev]" && python -m pytest tests/` (49 tests
   against canonical texts). A new tool needs tests against a text whose answer is known.
 - **Keep the interface uniform.** Every tool takes text, returns a dict, emits JSON from the
   CLI. That uniformity is what makes `RhythmicFingerprint` possible.
