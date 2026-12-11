@@ -26,13 +26,20 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;display:block;touch-ac
 h1{font-size:52px;line-height:1.05;margin:0 0 10px;font-weight:700;letter-spacing:.02em;color:#fff27a}
 h2{font-size:34px;line-height:1.05;margin:0 0 10px;font-weight:700;color:#ff3fb4}
 .ov p{margin:0 0 12px;max-width:36ch;color:#d9d2f2}
-.how{margin:6px 0 18px;padding:0;list-style:none;max-width:34ch;text-align:left}
+.how{margin:18px 0 8px;padding:0;list-style:none;max-width:34ch;text-align:left}
 .how li{margin:0 0 5px;padding-left:22px;position:relative;color:#d9d2f2}
 .how li:before{content:'';position:absolute;left:4px;top:.55em;width:8px;height:8px;border:2px solid #35e8ff;transform:rotate(45deg)}
 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:4px 0}
 button{font:700 17px 'Chakra Petch',system-ui,sans-serif;min-height:48px;min-width:44px;padding:10px 26px;border-radius:4px;
   border:2px solid #35e8ff;background:#35e8ff;color:#07040f;cursor:pointer;touch-action:manipulation}
 button.ghost{background:transparent;color:#35e8ff;padding:8px 16px;font-size:15px;min-height:44px}
+.pick{width:100%;max-width:360px;margin:0 0 10px;text-align:left}
+.plab{display:block;font-size:13px;color:#a59cc6;margin:0 0 2px 2px}
+.pick .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
+#pl{grid-template-columns:repeat(4,minmax(0,1fr))}
+button.seg{background:transparent;color:#d9d2f2;border-color:#4a3f6e;padding:6px 4px;font-size:14px;min-height:44px;line-height:1.15}
+button.seg small{display:block;font-size:13px;font-weight:500;color:#a59cc6}
+button.seg[aria-pressed=true]{border-color:#35e8ff;color:#35e8ff;background:rgba(53,232,255,.14)}
 button.chip{background:transparent;color:#fff27a;border-color:#fff27a;padding:6px 12px;font-size:14px;min-height:44px}
 button:disabled{opacity:.4;cursor:default}
 button:focus-visible{outline:3px solid #fff27a;outline-offset:3px}
@@ -57,6 +64,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
   border:0;color:#f4f0ff;opacity:.7;font-size:20px;min-height:44px}
 #pb[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){#pad{transition:none}}
+@media (max-height:480px){h1{font-size:34px;margin-bottom:4px}#title .col>p:first-of-type{display:none}.pick{max-width:560px;margin-bottom:6px}#pl{grid-template-columns:repeat(8,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -67,6 +75,14 @@ textarea:focus{outline:none;border-color:#35e8ff}
 <div class="ov" id="title"><div class="col">
   <h1>Quantize</h1>
   <p>Every shot lands on the beat. Build the track layer by layer.</p>
+  <div class="pick"><span class="plab">Zone</span><div class="row" id="pz" role="group" aria-label="Zone"></div></div>
+  <div class="pick"><span class="plab">Start at</span><div class="row" id="pl" role="group" aria-label="Start at layer"></div></div>
+  <button id="go">Start</button>
+  <div class="row" style="margin-top:12px">
+    <button id="totext" class="ghost">Play a text</button>
+    <button id="tocal" class="ghost">Sync audio</button>
+    <button id="hap" class="ghost" hidden>Haptics: on</button>
+  </div>
   <ul class="how">
     <li>Drag across shapes to lock, up to 8</li>
     <li>Lift to fire: the hits play as notes</li>
@@ -74,12 +90,6 @@ textarea:focus{outline:none;border-color:#35e8ff}
     <li>Red diamonds hurt and muffle the mix; silver ones heal</li>
     <li>Ring full: two-finger tap for FLOOD</li>
   </ul>
-  <button id="go">Start</button>
-  <div class="row" style="margin-top:12px">
-    <button id="totext" class="ghost">Play a text</button>
-    <button id="tocal" class="ghost">Sync audio</button>
-    <button id="hap" class="ghost" hidden>Haptics: on</button>
-  </div>
   <p class="small" id="note" style="margin-top:14px">Sound on. Bluetooth earbuds? Run Sync audio first.</p>
   <p class="small" id="best"></p>
 </div></div>
@@ -93,6 +103,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
     <button class="chip" data-p="austen">Austen</button>
     <button class="chip" data-p="noise">Consonant noise</button>
   </div>
+  <p class="small" id="tpick"></p>
   <textarea id="ta" rows="6" placeholder="Paste a poem, lyrics or a paragraph"></textarea>
   <div id="cov" class="small"></div>
   <button id="tplay" disabled>Play this text</button>
@@ -350,14 +361,15 @@ const buzz = ms => { if (haptics && navigator.vibrate) try { navigator.vibrate(m
 const chordAt = s => zoneDef().chords[Math.floor(s / TPBAR) % 4];
 
 function newGame(text) {
-  S = {running: true, zi: 0, loop: 0, layer: 1, fid: 4, score: 0, shown: 0, kills: 0, progress: 0, need: needFor(1),
+  const zi = PICK.z, L = PICK.l, Z = ZONES[zi];
+  S = {running: true, zi, loop: 0, layer: L, fid: 4, score: 0, shown: 0, kills: 0, progress: 0, need: needFor(Math.min(L, 7)), bossPending: L === 8,
     gate: null, boss: null, dropStep: -1, mode: 'play', bdEnd: -1, introUntil: text ? 0 : 2, flood: 0, ents: [], proj: [], parts: [], rings: [], msgs: [],
     kickT: -9, hurtT: -9, dropT: -9, tempoAt: null, best: S.best || 0,
     text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0} : null, line: null};
   locks = []; held = false; evq = []; pend = {};
   resetBus();
-  nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / ZONES[0].bpm / TPB;
-  at(nextTime, () => msg('Zone 1', ZONES[0].name + ' · ' + ZONES[0].groove.label));
+  nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / Z.bpm / TPB;
+  at(nextTime, () => msg('Zone ' + (zi + 1), Z.name + ' · ' + Z.groove.label + (L > 1 ? ' · ' + (L === 8 ? 'boss' : 'layer ' + L) : '')));
   clearInterval(timer); timer = setInterval(scheduler, 25);
 }
 
@@ -534,6 +546,11 @@ const FORMS = {
   cross: (n, i) => k => { const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]][(i + Math.floor(k / 2)) % 4]; return [c[0] * .55 * SPX(), c[1] * .5 * SPY(), 44 + (i >= 4 ? 16 : 0)]; }
 };
 function spawnLogic(s, t, bar) {
+  if (S.bossPending && bar >= 1) { // started from the level select at the boss
+    S.bossPending = false; spawnBoss(s, t);
+    at(t, () => msg('Boss', 'Half-time. Break the shield, then the core'));
+    return;
+  }
   if (bar < S.introUntil) return;
   if (S.layer < 8) {
     if (!S.text) {
@@ -718,6 +735,38 @@ function unlock() { if (ac && ac.state === 'suspended' && !paused) ac.resume(); 
 /* ---------- screens ---------- */
 const show = id => ['title', 'textov', 'calov', 'pause', 'over'].forEach(x => { $(x).hidden = x !== id; });
 try { S.best = +localStorage.getItem('quantize.best') || 0; } catch (e) { S.best = 0; }
+/* level select: any zone, any starting layer, no unlocking required */
+let PICK = {z: 0, l: 1};
+try { const p = JSON.parse(localStorage.getItem('quantize.pick') || 'null'); if (p && p.z >= 0 && p.z < ZONES.length && p.l >= 1 && p.l <= 8) PICK = {z: p.z | 0, l: p.l | 0}; } catch (e) {}
+const LAYERNOTE = ['', 'kick and hats', 'bass', 'clap, 16th hats', 'arpeggio', 'pad, rolling bass', 'lead', 'full', 'boss fight'];
+function pickLabel() {
+  const Z = ZONES[PICK.z];
+  return 'Zone ' + (PICK.z + 1) + ' (' + Z.name + ', ' + Z.groove.label + '), ' + (PICK.l === 8 ? 'boss' : 'layer ' + PICK.l);
+}
+function renderPick() {
+  const pz = $('pz'), pl = $('pl');
+  pz.textContent = ''; pl.textContent = '';
+  ZONES.forEach((Z, i) => {
+    const b = document.createElement('button'); b.className = 'seg'; b.type = 'button';
+    b.setAttribute('aria-pressed', String(PICK.z === i));
+    b.appendChild(document.createTextNode(Z.name));
+    b.setAttribute('aria-label', 'Zone ' + (i + 1) + ', ' + Z.name + ', ' + Z.groove.label + ', ' + Z.bpm + ' BPM');
+    const sm = document.createElement('small'); sm.textContent = ['straight', 'swing', 'triplets'][i] + ' ' + Z.bpm; b.appendChild(sm);
+    b.onclick = () => { PICK.z = i; savePick(); };
+    pz.appendChild(b);
+  });
+  for (let L = 1; L <= 8; L++) {
+    const b = document.createElement('button'); b.className = 'seg'; b.type = 'button';
+    b.textContent = L === 8 ? 'Boss' : String(L); b.title = LAYERNOTE[L];
+    b.setAttribute('aria-pressed', String(PICK.l === L));
+    b.setAttribute('aria-label', (L === 8 ? 'Boss' : 'Layer ' + L) + ': ' + LAYERNOTE[L]);
+    b.onclick = () => { PICK.l = L; savePick(); };
+    pl.appendChild(b);
+  }
+  $('tpick').textContent = 'Starts in ' + pickLabel() + '. Change it on the title screen.';
+}
+function savePick() { try { localStorage.setItem('quantize.pick', JSON.stringify(PICK)); } catch (e) {} renderPick(); }
+renderPick();
 function titleInfo() {
   $('best').textContent = S.best ? 'Best ' + S.best.toLocaleString() : '';
   $('tocal').textContent = CAL !== null ? 'Sync audio · ' + Math.round(CAL * 1000) + ' ms' : 'Sync audio';

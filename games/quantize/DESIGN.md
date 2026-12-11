@@ -217,6 +217,16 @@ lands on beat 2¾. The regularity came from the equal-duration simplification. T
 Klatt model has no stress-timing compensation, so it can't say whether a reader
 would stretch the line back onto the beat. A recorded reading could.
 
+### 5e. Level select
+
+Every zone and layer is open from the start. The title screen picks a zone
+(Carrier, Sideband, Overtone) and a starting layer (1–7 or Boss). The pick also
+applies to text levels and Play again, and is stored on the device
+(`localStorage` key `quantize.pick`). Starting at layer *n* sets that layer's
+lock quota and music density. Boss starts spawn the boss after one bar of
+half-time drums. After you clear a picked zone, play continues into the next
+zone at layer 1, as in a normal run.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus
