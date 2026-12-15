@@ -460,6 +460,54 @@ Verified headless (Tyger, zone 1):
   worst frame had 6 overlapping label pairs, down from 12.
 - The groove clock still places Tyger at 0, ½, 1, 1½, 2, 2¼, 2¾ beats.
 
+### 5l. Cobralingus runs: the arrangement is a pipeline
+
+The text screen takes a pasted **Cobralingus run**: the JSON that the sibling
+engine writes with `python main.py run PIPELINE --json FILE`. A run is an
+inlet and the text after each filter gate. Here each stage is one layer's
+text. Layer 1 plays the inlet, and each drop sends the text through the next
+gate. The boss plays the outlet. Building the song and running the pipeline
+become the same act: you hear what a gate does to the rhythm at the moment the
+new layer lands.
+
+- **Mapping.** Stage *i* plays on layer *i*+1. A run with fewer than 8 stages
+  holds its outlet from its last stage to the boss. A longer one is spread
+  evenly over layers 1–7, and the boss always gets the outlet. Starting from
+  the level select at layer *n* starts on that layer's stage. A new zone
+  returns to the inlet.
+- **Switching.** The new stage starts at the next line, and the line already
+  playing finishes. Words already on screen stay until shot or expired, so for a
+  few bars the old text's words drift past while the new text arrives. On the
+  speech clock, volleys aim a line ahead, so a stage change re-aims them at the
+  new stage's first line.
+- **Coverage per stage.** The text screen lists every stage with its gate,
+  coverage, density and guessed words. Stages under 80% show in warning pink. In
+  play, the HUD names the gate beside the coverage, and each drop announces the
+  new gate and its coverage.
+- **The preset** ("Cobralingus run") is Tyger through a model `DECAY` (from the
+  cobralingus gate-rhythm experiment) and then four signal gates: `LOW-PASS`,
+  `PHASE: 1`, `GATE: 5/8`, `DELAY: 2`.
+
+**What the preset showed.** Model DECAY took Tyger from 100% to 82% coverage
+("burnng", "ey", "symmet", "ry"). LOW-PASS, which keeps only stressed words,
+then took it to 75%. The letter-guesser floors an unknown word at one syllable
+with its stress on the first, so it calls "ey" and "ry" stressed. LOW-PASS
+keeps the guessed words and drops real unstressed ones. Stress density rose
+from 0.59 to 0.74, and part of that is the guesser's. This is the standing
+finding's fallback artefact again, now as a filter that selects for it.
+
+Verified headless (Chromium, 390×844, fidelity held at full):
+- Groove clock, zone 1: layers 1–8 played INLET, DECAY, LOW-PASS, PHASE, GATE,
+  then DELAY on layers 6, 7 and the boss, and each layer's current line came from
+  its own stage.
+- Starting at zone 2, layer 5 began on GATE's text.
+- The speech clock passed through the same eight stages.
+- No console errors. An idle run without the fidelity hold dies at layer 5, as
+  any idle run does.
+
+`window.__q.dropNow()` skips to the next layer. It is a test hook and is not
+part of play.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus

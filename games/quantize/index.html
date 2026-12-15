@@ -52,6 +52,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
 #cov{min-height:3em;text-align:left;width:100%}
 #cov b{color:#fff27a;font-weight:700}
 #cov .warn{color:#ff3fb4}
+.stages{margin:8px 0 0;line-height:1.5}
 .strip{width:100%;margin:10px 0 2px}
 .srow{display:flex;gap:3px;margin:8px 0 0}
 .sw{flex-basis:0;min-width:0;display:flex;flex-direction:column}
@@ -104,6 +105,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
     <button class="chip" data-p="sonnet">Shakespeare</button>
     <button class="chip" data-p="austen">Austen</button>
     <button class="chip" data-p="noise">Consonant noise</button>
+    <button class="chip" data-p="cobra">Cobralingus run</button>
   </div>
   <p class="small" id="tpick"></p>
   <div class="pick" style="max-width:none"><span class="plab">Clock</span><div class="row" id="pclk" role="group" aria-label="Clock"></div></div>
@@ -458,10 +460,11 @@ function newGame(text) {
   S = {running: true, zi, loop: 0, layer: L, fid: 4, score: 0, shown: 0, kills: 0, progress: 0, need: needFor(Math.min(L, 7)), bossPending: L === 8,
     gate: null, boss: null, dropStep: -1, mode: 'play', bdEnd: -1, introUntil: text ? 0 : 2, flood: 0, ents: [], proj: [], parts: [], rings: [], msgs: [],
     kickT: -9, hurtT: -9, dropT: -9, tempoAt: null, best: S.best || 0,
-    text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0} : null, line: null,
+    text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0, stages: text.stages || null, si: -1, gate: ''} : null, line: null,
     phase: {k: L === 8 ? 0 : (L - 1) % 7, mode: 'grid'}, // starting at layer L: already L-1 steps apart
     speech: !!(text && SPEECH)}; // speech clock: no grid; the text's predicted syllable onsets are the only slots
   locks = []; held = false; evq = []; pend = {};
+  if (S.text && S.text.stages) setStage(stageFor(L, S.text.stages.length), null);
   resetBus();
   nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / Z.bpm / TPB;
   at(nextTime, () => msg('Zone ' + (zi + 1), Z.name + ' · ' + Z.groove.label + (L > 1 ? ' · ' + (L === 8 ? 'boss' : 'layer ' + L) : '')));
@@ -662,6 +665,22 @@ function textDrum(y, s, t) {
   if (e) at(t, () => { e.sing = t; });
 }
 
+/* Cobralingus runs: each stage of a pipeline is one layer's text. Layer 1 plays the inlet, each drop
+   sends the text through the next gate, and the boss plays the outlet. A run with fewer than 8 stages
+   holds its outlet from the last stage on; a longer one is spread evenly over layers 1-7. */
+function stageFor(L, n) {
+  if (L >= 8) return n - 1;
+  return n <= 8 ? Math.min(L - 1, n - 1) : Math.round((L - 1) * (n - 1) / 7);
+}
+function setStage(i, t) {
+  const T = S.text, st = T.stages[i];
+  if (i === T.si) return;
+  T.si = i; T.lines = st.lines; T.cov = st.cov; T.meanSyl = st.meanSyl; T.li = 0;
+  T.gate = st.gate + (st.params ? ': ' + st.params : '');
+  // the speech clock aims volleys a line ahead: re-aim at the new stage's first line
+  if (S.speech && S.line) S.line.ahead = lineTiming(T.lines[0], S.line.end);
+  if (t !== null) at(t + 1.6, () => msg(T.gate, 'coverage ' + Math.round(st.cov * 100) + '%' + (st.cov < .8 ? ' · mostly guessed' : '')));
+}
 function drop(s, t) {
   S.dropStep = -1; S.layer++;
   if (S.phase && S.phase.mode === 'drift') { // locked back onto the grid, one step further ahead
@@ -673,6 +692,7 @@ function drop(s, t) {
   const L = S.layer;
   at(t, () => { S.dropT = t; buzz(40); msg(L === 8 ? 'Boss' : 'Layer ' + L, L === 8 ? 'Half-time. Break the shield, then the core' : ''); });
   S.progress = 0; S.need = needFor(L);
+  if (S.text && S.text.stages) setStage(stageFor(L, S.text.stages.length), t);
   if (L === 8) spawnBoss(s, t);
 }
 function startBuild(s, t) {
@@ -693,6 +713,7 @@ function startBuild(s, t) {
 function startZone(s, t) {
   S.mode = 'play'; S.layer = 1; S.progress = 0; S.need = needFor(1); S.introUntil = S.text ? 0 : Math.floor(s / TPBAR) + 2; S.gate = null; S.line = null;
   S.phase = {k: 0, mode: 'grid'};
+  if (S.text && S.text.stages) setStage(0, t);
   const Z = zoneDef(), n = S.zi + 1;
   at(t, () => msg('Zone ' + n, Z.name + ' · ' + Z.groove.label + (S.loop ? ' · +' + S.loop : '')));
   if (Z.groove.streams) polyHint(s + TPBAR);
@@ -1117,7 +1138,8 @@ const PRESETS = {
   tyger: 'Tyger Tyger, burning bright,\nIn the forests of the night;\nWhat immortal hand or eye,\nCould frame thy fearful symmetry?\n\nIn what distant deeps or skies.\nBurnt the fire of thine eyes?\nOn what wings dare he aspire?\nWhat the hand, dare seize the fire?',
   sonnet: "Shall I compare thee to a summer's day?\nThou art more lovely and more temperate:\nRough winds do shake the darling buds of May,\nAnd summer's lease hath all too short a date;",
   austen: 'It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife. However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.',
-  noise: 'ptrfw rpdl hdgnf krst vlmpt\nzgrb thwq plnk drfst mbrkt'
+  noise: 'ptrfw rpdl hdgnf krst vlmpt\nzgrb thwq plnk drfst mbrkt',
+  cobra: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/tyger_decay_signal.json: DECAY by a model, the rest signal gates\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burning bright,\\nIn the forests of the night;\\nWhat immortal hand or eye,\\nCould frame thy fearful symmetry?\"\n  },\n  {\n   \"gate\": \"DECAY\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burnng bright,\\nIn the forests of the nite;\\nWhat immoral hand or ey,\\nCould frame thy fearful sym\u2014 symmet ry?\"\n  },\n  {\n   \"gate\": \"LOW-PASS\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burnng bright,\\nforests nite;\\nWhat immoral hand ey,\\nframe thy fearful sym\u2014 symmet ry?\"\n  },\n  {\n   \"gate\": \"PHASE\",\n   \"params\": \"1\",\n   \"text\": \"Tyger tyger Tyger, burnng burnng bright bright, tyger\\nforests nite nite; forests\\nWhat immoral immoral hand hand ey ey, what\\nframe thy thy fearful fearful sym sym\u2014 symmet symmet ry ry? frame\"\n  },\n  {\n   \"gate\": \"GATE\",\n   \"params\": \"5/8\",\n   \"text\": \"Tyger Tyger, burnng bright tyger\\nforests nite;\\nWhat immoral hand hand ey,\\nframe thy fearful fearful sym\u2014 symmet ry frame\"\n  },\n  {\n   \"gate\": \"DELAY\",\n   \"params\": \"2\",\n   \"text\": \"Tyger Tyger, burnng bright tyger\\n              tyger\\n                             tyger\\nforests nite;\\n        nite\\n                nite\\nWhat immoral hand hand ey,\\n            ey\\n                         ey\\nframe thy fearful fearful sym\u2014 symmet ry frame\\n                   frame\\n                                      frame\"\n  }\n ]\n}"
 };
 let DICT = null, dictLoading = false, anaTimer = 0, analysis = null;
 function loadDict() {
@@ -1137,17 +1159,57 @@ function loadDict() {
   }).then(txt => { DICT = QStress.parseDict(txt); dictLoading = false; analyze(); })
     .catch(err => { dictLoading = false; $('cov').innerHTML = ''; $('cov').textContent = 'Could not load the dictionary (' + err.message + '). Text levels need it.'; });
 }
-function analyze() {
-  if (!DICT) return;
-  const text = $('ta').value, cov = QStress.coverage(text, DICT), el = $('cov');
-  el.textContent = '';
-  if (cov === null) { analysis = null; $('tplay').disabled = true; el.textContent = 'Paste or pick a text.'; return; }
+function textStats(text) {
+  const cov = QStress.coverage(text, DICT);
+  if (cov === null) return null;
   const lines = QStress.levelLines(text, DICT, 14), ws = QStress.words(text), oov = [];
   lines.forEach(l => l.words.forEach(w => { if (w.oov && oov.indexOf(w.w.toLowerCase()) < 0) oov.push(w.w.toLowerCase()); }));
   const seq = QStress.textStressSequence(text, DICT), dens = seq.length ? seq.reduce((a, b) => a + b, 0) / seq.length : 0;
   let nSyl = 0, ms = 0;
   lines.forEach(l => { nSyl += l.timing.syls.length; ms += l.timing.speech; });
-  analysis = {lines, cov, meanSyl: nSyl ? ms / nSyl : 200};
+  return {lines, cov, meanSyl: nSyl ? ms / nSyl : 200, ws, oov, dens, nSyl, ms};
+}
+/* A Cobralingus run (`python main.py run PIPELINE --json FILE` in the cobralingus repo) pasted as JSON. */
+function parseRun(raw) {
+  if (raw.charAt(0) !== '{') return null;
+  try {
+    const d = JSON.parse(raw);
+    return d && d.format === 'cobralingus-history/1' && d.stages && d.stages.length ? d : null;
+  } catch (e) { return null; }
+}
+function analyzeRun(run, el) {
+  const stages = [];
+  run.stages.forEach(st => { const a = textStats(String(st.text || '')); if (a) stages.push(Object.assign(a, {gate: String(st.gate || '?'), params: String(st.params || '')})); });
+  if (!stages.length) { analysis = null; $('tplay').disabled = true; el.textContent = 'This run has no playable text.'; return; }
+  analysis = {lines: stages[0].lines, cov: stages[0].cov, meanSyl: stages[0].meanSyl, stages};
+  const head = document.createElement('div'), b = document.createElement('b');
+  b.textContent = 'Cobralingus run · ' + stages.length + ' stages';
+  head.appendChild(b);
+  head.appendChild(document.createTextNode('. Each drop sends the text through the next gate; the boss plays the outlet. Coverage is per stage: a gate that invents words hands the beat to the letter-guesser.'));
+  el.appendChild(head);
+  const tab = document.createElement('div'); tab.className = 'stages';
+  const layersOf = i => { const ls = []; for (let L = 1; L <= 8; L++) if (stageFor(L, stages.length) === i) ls.push(L === 8 ? 'boss' : L); return ls; };
+  stages.forEach((st, i) => {
+    const row = document.createElement('div'), ls = layersOf(i);
+    row.textContent = (ls.length ? 'L' + ls.join(',') : 'unplayed') + ' · ' + st.gate + (st.params ? ': ' + st.params : '') + ' · ' +
+      (st.cov * 100).toFixed(0) + '% coverage · ' + st.lines.length + ' lines · density ' + st.dens.toFixed(2) +
+      (st.oov.length ? ' · guessed: ' + st.oov.slice(0, 5).join(', ') + (st.oov.length > 5 ? '…' : '') : '');
+    if (st.cov < .8) row.className = 'warn';
+    tab.appendChild(row);
+  });
+  el.appendChild(tab);
+  $('tplay').disabled = false;
+}
+function analyze() {
+  if (!DICT) return;
+  const text = $('ta').value, el = $('cov');
+  el.textContent = '';
+  const run = parseRun(text.trim());
+  if (run) return analyzeRun(run, el);
+  const A = textStats(text);
+  if (!A) { analysis = null; $('tplay').disabled = true; el.textContent = 'Paste or pick a text.'; return; }
+  const {lines, cov, ws, oov, dens, nSyl, ms} = A;
+  analysis = {lines, cov, meanSyl: A.meanSyl};
   const p1 = document.createElement('div'), b = document.createElement('b');
   b.textContent = (cov * 100).toFixed(1) + '% dictionary coverage';
   p1.appendChild(b);
@@ -1435,7 +1497,7 @@ function hud(now, kf, pulse) {
   S.shown += (S.score - S.shown) * .2; if (Math.abs(S.score - S.shown) < 1) S.shown = S.score;
   g.textBaseline = 'middle'; g.fillStyle = P.c; g.textAlign = 'left';
   g.font = FONT(700, 17); g.fillText(Math.round(S.shown).toLocaleString(), 16, top + 4);
-  if (S.text) { g.font = FONT(500, 13); g.fillStyle = S.text.cov < .8 ? P.b : P.a; g.fillText('coverage ' + Math.round(S.text.cov * 100) + '%' + (S.speech ? ' · speech clock' : ''), 16, top + 24); g.fillStyle = P.c; }
+  if (S.text) { g.font = FONT(500, 13); g.fillStyle = S.text.cov < .8 ? P.b : P.a; g.fillText('coverage ' + Math.round(S.text.cov * 100) + '%' + (S.text.gate ? ' · ' + S.text.gate : '') + (S.speech ? ' · speech clock' : ''), 16, top + 24); g.fillStyle = P.c; }
   g.font = FONT(500, 14); g.textAlign = 'right';
   g.fillText('Zone ' + (S.zi + 1) + ' · ' + (S.mode === 'breakdown' ? 'Clear' : S.layer === 8 ? 'Boss' : 'Layer ' + S.layer), W - 56, top + 4);
   if (S.layer < 8 && S.mode === 'play') {
@@ -1498,7 +1560,8 @@ function hud(now, kf, pulse) {
 
 resize();
 requestAnimationFrame(frame);
-window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }, get CAL() { return CAL; }, get dbg() { return {pend, nextTick, G: groove(), cal, HLOG, PLOG, tickDur}; }};
+window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }, get CAL() { return CAL; }, get dbg() { return {pend, nextTick, G: groove(), cal, HLOG, PLOG, tickDur}; },
+  dropNow() { drop(nextTick, tickTime(nextTick)); }}; // test hook: skip to the next layer
 }
 </script>
 </body>
