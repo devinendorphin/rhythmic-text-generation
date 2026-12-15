@@ -133,6 +133,7 @@ player's locks and hits:
 | 1 Carrier, 124 BPM | straight 16ths | 0, 6, 12, 18 | four on the floor |
 | 2 Sideband, 130 BPM | 2-step swing | 0, 7, 12, 19 | UK garage: off-16ths late by 58% swing; kick on 1 and the "and" of 3 |
 | 3 Overtone, 140 BPM | club triplets | 0, 8, 16 | Jersey club bounce: kicks 1, 2, 3, then the triplet stutter |
+| 4 Ratio, 120 BPM | 3 against 4 | 0, 6, 8, 12, 16, 18 | two grids at once, see §5g |
 
 So an 8-lock release *swings* in zone 2 and *bounces* in triplets in zone 3. The
 quantization trick from §1 now carries style, not just correctness. Every boss
@@ -220,7 +221,7 @@ would stretch the line back onto the beat. A recorded reading could.
 ### 5e. Level select
 
 Every zone and layer is open from the start. The title screen picks a zone
-(Carrier, Sideband, Overtone) and a starting layer (1–7 or Boss). The pick also
+(Carrier, Sideband, Overtone, Ratio) and a starting layer (1–7 or Boss). The pick also
 applies to text levels and Play again, and is stored on the device
 (`localStorage` key `quantize.pick`). Starting at layer *n* sets that layer's
 lock quota and music density. Boss starts spawn the boss after one bar of
@@ -252,6 +253,43 @@ Single 45 s runs are noisy (new 4 vs 5 is noise, not a dip). Zone 3 at 140 bpm
 went from 72 shots/min with a 1.29 s flight at layer 6 to 35 with 1.71 s. Whether
 the top layers are now too gentle is a playtesting question. Retune by editing
 `DIFF`, not by adding formulas.
+
+### 5g. Zone 4, Ratio: polyrhythm and just intonation
+
+Asked for unconventional beat structures, "like Harry Partch". Partch's own system was
+mostly about pitch: 43 tones to the octave in just intonation, all whole-number ratios.
+The link to rhythm is Henry Cowell's (*New Musical Resources*, 1930): a rhythm and an
+interval can be the same ratio at different speeds. Three beats against two, sped up
+past about 20 per second, is a perfect fifth. The zone uses both ideas.
+
+- **Two grids.** Cubes belong to a 4-stream, and their hits land on 16ths (every 6
+  ticks). Pyramids belong to a 3-stream, and their hits land on 8th-note triplets
+  (every 8 ticks). A mixed lock plays a real 3-against-4. Each family swells on its
+  own pulse (4 per bar or 3 per bar). The square and triangle beside the fire button
+  pulse with the two streams.
+- **Rhythm ratio = pitch ratio.** Bells play harmonic *n* of the chord root *n* times
+  per bar: the 3rd harmonic 3 times, the 4th 4 times, and later the 2nd, 6th and 8th.
+  This is the Rhythmicon idea (Cowell and Theremin, 1931). The kick counts 4 and the
+  bass counts 3.
+- **Otonality and utonality.** These are Partch's two chord families. A cube volley
+  climbs the harmonic series, R·4/4, 5/4, 6/4 … 11/4: the steps shrink as it rises.
+  A pyramid volley climbs the mirror, the subharmonic series, R·11/11, 11/10 … 11/4:
+  the steps widen as it rises. Both reach 11, Partch's limit. The chords are D
+  otonal, G utonal, G otonal and A otonal (4:5:6:7). The 7/4 seventh is 31 cents flat
+  of a piano's, and the 5/4 third is 14 cents flat.
+- Pitches are fractional MIDI numbers (`J(r) = 12·log2 r`), so every existing voice
+  plays the ratios exactly. Pads and leads lose their chorus detune in this zone,
+  because detune beats against pure intervals.
+
+Verified headless: in a bot run, 64 of 64 hits landed on their own stream. 123 hit
+tones and 393 bell and lock tones matched an intended ratio to within 0.0000 cents.
+A text level in Ratio lands syllables on both grids (ticks 0 8 18 32 42 56 64). The
+zone follows Overtone in a normal run.
+
+**Not done: 5 and 7.** The clock has 24 ticks per beat, and that divides by 2, 3, 4,
+6 and 8 but not by 5 or 7. The *pitches* 5/4 and 7/4 are already here. The *rhythms*
+need a scheduler that visits only ticks some stream uses: raising the tick count
+to cover them would mean thousands of ticks a second on old phones.
 
 ## 6. Known limits
 

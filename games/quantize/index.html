@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Quantize</title>
-<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track, with straight, swung and triplet grooves. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as notes in key. Paste a poem or prose and its stress pattern becomes the drum track and its words the targets. Includes a tap-along audio sync for Bluetooth headphones; neon vector tunnel in the genre of synesthetic music shooters.">
+<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track, with straight, swung and triplet grooves, plus a 3-against-4 polyrhythm zone tuned in just intonation after Harry Partch and Henry Cowell. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as notes in key. Paste a poem or prose and its stress pattern becomes the drum track and its words the targets. Includes a tap-along audio sync for Bluetooth headphones; neon vector tunnel in the genre of synesthetic music shooters.">
 <meta name="theme-color" content="#07040f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
@@ -37,6 +37,7 @@ button.ghost{background:transparent;color:#35e8ff;padding:8px 16px;font-size:15p
 .plab{display:block;font-size:13px;color:#a59cc6;margin:0 0 2px 2px}
 .pick .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
 #pl{grid-template-columns:repeat(4,minmax(0,1fr))}
+#pz{grid-template-columns:repeat(2,minmax(0,1fr))}
 button.seg{background:transparent;color:#d9d2f2;border-color:#4a3f6e;padding:6px 4px;font-size:14px;min-height:44px;line-height:1.15}
 button.seg small{display:block;font-size:13px;font-weight:500;color:#a59cc6}
 button.seg[aria-pressed=true]{border-color:#35e8ff;color:#35e8ff;background:rgba(53,232,255,.14)}
@@ -64,7 +65,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
   border:0;color:#f4f0ff;opacity:.7;font-size:20px;min-height:44px}
 #pb[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){#pad{transition:none}}
-@media (max-height:480px){h1{font-size:34px;margin-bottom:4px}#title .col>p:first-of-type{display:none}.pick{max-width:560px;margin-bottom:6px}#pl{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media (max-height:480px){h1{font-size:34px;margin-bottom:4px}#title .col>p:first-of-type{display:none}.pick{max-width:560px;margin-bottom:6px}#pl{grid-template-columns:repeat(8,minmax(0,1fr))}#pz{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -185,8 +186,16 @@ function motif(seed) {
 const GROOVES = {
   four: {id: 'four', label: 'straight 16ths', ticks: [0, 6, 12, 18]},
   garage: {id: 'garage', label: '2-step swing', ticks: [0, 7, 12, 19]},
-  club: {id: 'club', label: 'club triplets', ticks: [0, 8, 16]}
+  club: {id: 'club', label: 'club triplets', ticks: [0, 8, 16]},
+  /* two grids at once: 16ths (every 6 ticks) for one family of shapes, 8th-note triplets
+     (every 8 ticks) for the other. The union is the legal set; streams says which a shot uses. */
+  poly: {id: 'poly', label: '3 against 4', ticks: [0, 6, 8, 12, 16, 18], streams: {4: 6, 3: 8}}
 };
+/* just intonation: a ratio as a fractional MIDI offset, so mf() plays it exactly */
+const J = r => 12 * Math.log2(r);
+const JI = (base, rs) => rs.map(r => base + J(r));
+const OTON = [1, 5 / 4, 3 / 2, 7 / 4, 2, 5 / 2];      // 4:5:6:7, Partch's otonality
+const UTON = [1, 6 / 5, 3 / 2, 12 / 7, 2, 12 / 5];    // 1/7:1/6:1/5:1/4, his utonality (minor-like)
 const ZONES = [
   {name: 'Carrier', bpm: 124, sides: 4, groove: GROOVES.four, pal: {bg: '#07040f', a: '#35e8ff', b: '#ff3fb4', c: '#fff27a'},
     chords: [{b: 45, n: [57, 60, 64]}, {b: 41, n: [57, 60, 65]}, {b: 36, n: [55, 60, 64]}, {b: 43, n: [55, 59, 62]}],
@@ -196,9 +205,17 @@ const ZONES = [
     shapes: ['tetra', 'octa', 'cube'], motif: motif(21)},
   {name: 'Overtone', bpm: 140, sides: 3, groove: GROOVES.club, pal: {bg: '#020b09', a: '#46ffa8', b: '#c8ff3c', c: '#effff8'},
     chords: [{b: 40, n: [59, 64, 67]}, {b: 36, n: [60, 64, 67]}, {b: 43, n: [59, 62, 67]}, {b: 38, n: [57, 62, 66]}],
-    shapes: ['icosa', 'tetra', 'octa'], motif: motif(99)}
+    shapes: ['icosa', 'tetra', 'octa'], motif: motif(99)},
+  /* Ratio: cubes on 4, pyramids on 3; every pitch a whole-number ratio over D.
+     The progression is D otonal, G utonal, G otonal, A otonal (the 7/4 seventh resolves home). */
+  {name: 'Ratio', bpm: 120, sides: 7, groove: GROOVES.poly, ji: true,
+    pal: {bg: '#0b0706', a: '#ffb347', b: '#ff4fd8', c: '#fff4dc', d: '#6fc8ff'},
+    chords: [{b: 38, t: JI(62, OTON)}, {b: 38 + J(4 / 3), t: JI(62 + J(4 / 3), UTON)},
+      {b: 38 + J(4 / 3), t: JI(50 + J(4 / 3), OTON)}, {b: 38 + J(3 / 2), t: JI(50 + J(3 / 2), OTON)}].map(c => (c.n = c.t.slice(0, 4), c)),
+    shapes: ['cube', 'tetra'], motif: motif(43)}
 ];
-const toneSet = ch => [ch.n[0], ch.n[1], ch.n[2], ch.n[0] + 12, ch.n[1] + 12, ch.n[2] + 12];
+const toneSet = ch => ch.t || [ch.n[0], ch.n[1], ch.n[2], ch.n[0] + 12, ch.n[1] + 12, ch.n[2] + 12];
+const stOf = e => e.st || 4; // which pulse stream an entity's shots land on (zones without streams ignore it)
 const isSlot = (G, s) => G.ticks.indexOf(s % TPB) >= 0;
 function slotFrom(s) { const G = groove(); while (!isSlot(G, s)) s++; return s; }
 function slotAfter(s) { return slotFrom(s + 1); }
@@ -308,10 +325,12 @@ function pad(t, fs, dur, v) {
   n.gain.setValueAtTime(.0001, t); n.gain.linearRampToValueAtTime(v, t + .25); n.gain.setValueAtTime(v, t + dur); n.gain.exponentialRampToValueAtTime(.0001, t + dur + .5);
   n.connect(bus.duck);
   const l = lpf(1500, .7, n);
-  fs.forEach(f => { osc('sawtooth', f, t, dur + .5, l, -8); if (!LOWAUDIO) osc('sawtooth', f, t, dur + .5, l, 8); });
+  const det = zoneDef().ji ? 0 : 8;
+  fs.forEach(f => { osc('sawtooth', f, t, dur + .5, l, -det); if (!LOWAUDIO && det) osc('sawtooth', f, t, dur + .5, l, det); });
 }
-function lead(t, f, dur, v) { const l = lpf(2600, 2, eg(t, v, .01, dur, bus.music)); osc('square', f, t, dur, l); osc('sawtooth', f, t, dur, l, 7); }
-const lockTick = (t, i) => osc('sine', mf(84 + [0, 2, 4, 7, 9, 12, 14, 16][i % 8]), t, .08, eg(t, .1, .002, .06, bus.sfx));
+function lead(t, f, dur, v) { const l = lpf(2600, 2, eg(t, v, .01, dur, bus.music)); osc('square', f, t, dur, l); osc('sawtooth', f, t, dur, l, zoneDef().ji ? 0 : 7); }
+const bell = (t, f, v) => osc('sine', f, t, .5, eg(t, v, .002, .45, bus.duck));
+const lockTick = (t, i) => osc('sine', zoneDef().ji ? mf(74) * (8 + i % 8) / 8 : mf(84 + [0, 2, 4, 7, 9, 12, 14, 16][i % 8]), t, .08, eg(t, .1, .002, .06, bus.sfx));
 const fireFx = t => noise(t, .14, .16, 'bandpass', 900, 2, bus.sfx, 5000);
 const tickFx = t => noise(t, .03, .06, 'highpass', 6000, 1, bus.sfx);
 function hitFx(t, f, x, v) {
@@ -349,6 +368,7 @@ function scheduler() {
 
 /* ---------- game state ---------- */
 let S = {running: false};
+const HLOG = []; // last hits {tick, stream, index}, for the debug hook
 let locks = [], held = false, finger = null, ret = {x: 0, y: 0}, touches = 0, haptics = true, paused = false;
 const FMAX = 20;
 const zoneDef = () => ZONES[(S.zi || 0) % ZONES.length];
@@ -370,6 +390,7 @@ function newGame(text) {
   resetBus();
   nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / Z.bpm / TPB;
   at(nextTime, () => msg('Zone ' + (zi + 1), Z.name + ' · ' + Z.groove.label + (L > 1 ? ' · ' + (L === 8 ? 'boss' : 'layer ' + L) : '')));
+  if (Z.groove.streams) polyHint(TPBAR);
   clearInterval(timer); timer = setInterval(scheduler, 25);
 }
 
@@ -415,6 +436,7 @@ const BASSPAT = {
 function music(s, t, bar, slot, spb, ch) {
   const L = effLayer(), Z = zoneDef(), G = Z.groove, id = G.id;
   const build = S.dropStep > s, lastBar = build && s >= S.dropStep - TPBAR, half = !!S.boss;
+  if (id === 'poly') return musicPoly(s, t, bar, ch, L, build, lastBar, half);
   let kickOn, clapOn;
   if (half) { kickOn = slot === 0 || slot === Math.round(2.5 * spb); clapOn = slot === 2 * spb; }
   else if (id === 'four') { kickOn = slot % 4 === 0; clapOn = slot === 4 || slot === 12; }
@@ -444,6 +466,32 @@ function music(s, t, bar, slot, spb, ch) {
     if (bar % 4 === 0 && slot === 0) crash(t, .14);
   }
   if (build) { if (lastBar) snare(t, .06 + .3 * (1 - (S.dropStep - s) / TPBAR)); else if (slot % spb === 0) snare(t, .1); }
+}
+
+/* 3 against 4. The kick and hats count 4; the bass counts 3. The bells follow Cowell's
+   rhythmicon idea: harmonic n of the chord root rings n times per bar, so the rhythm ratio
+   and the pitch ratio are the same numbers (3 pulses sing the 3rd harmonic, 4 the 4th). */
+function musicPoly(s, t, bar, ch, L, build, lastBar, half) {
+  const p = s % TPBAR, q = s % TPB, on4 = p % 24 === 0, on3 = p % 32 === 0, R = mf(ch.b + 12), Z = zoneDef();
+  const kickOn = half ? (p === 0 || p === 60) : on4, clapOn = half ? p === 48 : (p === 24 || p === 72);
+  if (kickOn && !lastBar && L >= (S.text ? 3 : 1)) kick(t, .95);
+  if (p % 24 === 12) hat(t, .12, true);
+  if (on3) bell(t, R * 3, .15);
+  if (on4) bell(t, R * 4, .09);
+  if (L >= 2 && on3) bass(t, mf(ch.b), half ? .45 : .3, 260 + L * 60);
+  if (L >= 3) {
+    if (q % 6 === 0 && p % 24 !== 12) hat(t, q ? .045 : .07, false);
+    if (q % 8 === 0 && q) rim(t, .09);
+    if (clapOn) clap(t, .33);
+  }
+  if (L >= 4) { if (p % 48 === 0) bell(t, R * 2, .08); if (p % 16 === 0) bell(t, R * 6, .05); }
+  if (L >= 5 && p === 0) pad(t, ch.n.map(mf), tickDur * TPBAR - .05, LOWAUDIO ? .045 : .03);
+  if (L >= 6 && q % 8 === 0) {
+    const m = Z.motif[((bar % 2) * 12 + p / 8) % 16];
+    if (m >= 0) lead(t, mf(toneSet(ch)[m] + 12), tickDur * 8 * 1.6, L >= 8 ? .07 : .05);
+  }
+  if (L >= 7) { if (p % 12 === 0) bell(t, R * 8, .035); if (bar % 4 === 0 && p === 0) crash(t, .14); }
+  if (build) { if (lastBar) { if (q % 6 === 0) snare(t, .06 + .3 * (1 - (S.dropStep - s) / TPBAR)); } else if (on4) snare(t, .1); }
 }
 
 /* text levels: each syllable lands where its vowel begins in the predicted
@@ -509,7 +557,9 @@ function startZone(s, t) {
   S.mode = 'play'; S.layer = 1; S.progress = 0; S.need = needFor(1); S.introUntil = S.text ? 0 : Math.floor(s / TPBAR) + 2; S.gate = null; S.line = null;
   const Z = zoneDef(), n = S.zi + 1;
   at(t, () => msg('Zone ' + n, Z.name + ' · ' + Z.groove.label + (S.loop ? ' · +' + S.loop : '')));
+  if (Z.groove.streams) polyHint(s + TPBAR);
 }
+function polyHint(s) { at(tickTime(s), () => msg('Two grids', 'Cubes fire in 4s, pyramids in 3s')); }
 function damage(s, t) {
   S.fid--; dmgFx(t);
   bus.lp.frequency.setTargetAtTime(FIDCUT[Math.max(0, S.fid)], t, .08);
@@ -587,11 +637,11 @@ function spawnFormation(s, t) {
   const form = pool[Math.floor(Math.random() * pool.length)];
   const n = form === 'cross' ? (L >= 6 ? 8 : 4) : Math.min(8, 3 + Math.floor(L / 2) + Math.floor(Math.random() * 2));
   const life = 10 + Math.floor(Math.random() * 4), side = Math.random() < .5 ? -1 : 1, b0 = s / TPB;
-  const shape = Z.shapes[Math.floor(Math.random() * Z.shapes.length)];
+  const shape = Z.shapes[Math.floor(Math.random() * Z.shapes.length)], poly = !!Z.groove.streams, st = shape === 'tetra' ? 3 : 4;
   for (let i = 0; i < n; i++) {
     const heavy = L >= 4 && Math.random() < .2;
-    ent('drone', {hp: heavy ? 2 : 1, mesh: heavy ? 'icosa' : shape, size: heavy ? 3 : 2.1, col: 'a', b0, t0: t,
-      keys: lifeWrap(FORMS[form](n, i, side), life), gone: s + (life + 3) * TPB, shooter: L >= 2});
+    ent('drone', {hp: heavy ? 2 : 1, mesh: heavy && !poly ? 'icosa' : shape, size: heavy ? 3 : 2.1, col: poly && st === 3 ? 'd' : 'a', b0, t0: t,
+      st: poly ? st : 0, keys: lifeWrap(FORMS[form](n, i, side), life), gone: s + (life + 3) * TPB, shooter: L >= 2});
   }
 }
 function fireBullet(from, s, t, beats, f) {
@@ -616,9 +666,10 @@ function spawnBoss(s, t) {
   spawnSats(s, t, 8);
 }
 function spawnSats(s, t, n) {
-  const core = S.boss.core, b0 = s / TPB, sp = S.boss.round + 1;
+  const core = S.boss.core, b0 = s / TPB, sp = S.boss.round + 1, poly = !!zoneDef().groove.streams;
   for (let i = 0; i < n; i++) {
-    ent('sat', {hp: 1, mesh: 'cube', size: 1.7, col: 'c', b0, t0: t,
+    const three = poly && i % 2 === 1;
+    ent('sat', {hp: 1, mesh: three ? 'tetra' : 'cube', size: 1.7, col: poly ? (three ? 'd' : 'a') : 'c', st: three ? 3 : 0, b0, t0: t,
       keys: k => { const c = core.keys(k), a = i / n * TAU + k * TAU / 16 * sp, r = k <= 0 ? 0 : 1; return [c[0] + Math.cos(a) * 14 * r * AX, c[1] + Math.sin(a) * 14 * r * AY, c[2] - 6]; }});
   }
 }
@@ -643,6 +694,9 @@ function hit(e, i, n, s, t) {
   if (e.word) { // a word sings its syllables: stressed ones high and loud, unstressed low
     const j = Math.min(e.word.d.length - 1, e.hp0 - e.hp), st = e.word.m[j];
     hitFx(t, mf(tones[(st ? 3 : 0) + (i % 3)] + 12), e.sx, st ? 1.1 : .6);
+  } else if (zoneDef().ji) { // cubes climb the harmonic series 4/4..11/4; pyramids its mirror, 11/11..11/4
+    const R = mf(chordAt(s).b + 24), k = i % 8;
+    hitFx(t, stOf(e) === 3 ? R * 11 / (11 - k) : R * (4 + k) / 4, e.sx, 1);
   } else hitFx(t, mf(tones[i % 6] + 12 * Math.floor(i / 6) + 12), e.sx, 1);
   if (e.dead) return;
   e.hp--; e.locks--;
@@ -709,10 +763,17 @@ function release(now) {
   const s0 = slotFrom(nextTick), n = locks.length, EX = CX, EY = H - SAFE_B - 70;
   pendAt(s0, fireFx);
   let hs = s0;
+  const ST = groove().streams, nx = {}, cnt = {};
   locks.forEach((e, i) => {
-    hs = slotAfter(hs); const h = hs;
+    let h, k = i;
+    if (ST) { // each shape's hits run on its own stream: cubes on 16ths, pyramids on triplets
+      const st = stOf(e), step = ST[st];
+      h = (nx[st] === undefined ? s0 : nx[st]) + 1; while (h % step) h++;
+      nx[st] = h; k = cnt[st] = cnt[st] === undefined ? 0 : cnt[st] + 1;
+      hs = Math.max(hs, h);
+    } else { hs = slotAfter(hs); h = hs; }
     S.proj.push({e, t0: now, t1: tickTime(h), ox: EX, oy: EY, c: (Math.random() - .5) * 260});
-    pendAt(h, t => hit(e, i, n, h, t));
+    pendAt(h, t => { HLOG.push({s: h, st: stOf(e), i: k}); if (HLOG.length > 64) HLOG.shift(); hit(e, k, n, h, t); });
   });
   if (n === 8) pendAt(slotAfter(hs), t => { crash(t, .12); at(t, () => msg('Octet', '×8')); });
   locks = [];
@@ -763,7 +824,7 @@ function renderPick() {
     b.setAttribute('aria-pressed', String(PICK.z === i));
     b.appendChild(document.createTextNode(Z.name));
     b.setAttribute('aria-label', 'Zone ' + (i + 1) + ', ' + Z.name + ', ' + Z.groove.label + ', ' + Z.bpm + ' BPM');
-    const sm = document.createElement('small'); sm.textContent = ['straight', 'swing', 'triplets'][i] + ' ' + Z.bpm; b.appendChild(sm);
+    const sm = document.createElement('small'); sm.textContent = ['straight', 'swing', 'triplets', '3 vs 4'][i] + ' ' + Z.bpm; b.appendChild(sm);
     b.onclick = () => { PICK.z = i; savePick(); };
     pz.appendChild(b);
   });
@@ -961,12 +1022,12 @@ function proj(x, y, z) {
   const s = F / z, px = x * s, py = -y * s;
   return [CX + px * cr - py * sr, CY + px * sr + py * cr, s];
 }
-function drawMesh(e, b, path) {
-  const M = MESH[e.mesh], p = epos(e, b), sb = Math.floor(b) + stepEase(b - Math.floor(b));
+function drawMesh(e, b, path, sc) {
+  const M = MESH[e.mesh], p = epos(e, b), sb = Math.floor(b) + stepEase(b - Math.floor(b)), size = e.size * (sc || 1);
   const ax = e.rot + sb * Math.PI / 4 * (e.id % 2 ? 1 : -1), ay = e.rot * .7 + b * .35;
   const ca = Math.cos(ax), sa = Math.sin(ax), cb = Math.cos(ay), sb2 = Math.sin(ay), pr = [];
   for (const v of M.v) {
-    const x = v[0] * e.size, y = v[1] * e.size, z = v[2] * e.size, y1 = y * ca - z * sa, z1 = y * sa + z * ca;
+    const x = v[0] * size, y = v[1] * size, z = v[2] * size, y1 = y * ca - z * sa, z1 = y * sa + z * ca;
     pr.push(proj(p[0] + x * cb + z1 * sb2, p[1] + y1, p[2] - x * sb2 + z1 * cb));
   }
   const c = proj(p[0], p[1], p[2]);
@@ -1047,16 +1108,18 @@ function frame(ts) {
     g.globalAlpha = .5; g.strokeStyle = P.c; g.lineWidth = 1; g.stroke(path); g.globalAlpha = 1;
   }
 
+  /* Ratio zone: a pulse every beat (4 per bar) and every 4/3 beat (3 per bar) */
+  const poly = !!(S.running && zoneDef().groove.streams), p4 = Math.exp(-(b % 1) * 5), p3 = Math.exp(-((b * 3 / 4) % 1) * 5);
   if (live) {
     const paths = {}, labels = [];
     S.ents = S.ents.filter(e => !(e.deathT && now >= e.deathT + .05) && !(e.dead && !e.deathT && now > e.t0 + 120));
     for (const e of S.ents) {
       if (now < e.t0 || (e.deathT && now >= e.deathT)) continue;
-      drawMesh(e, b, paths[e.col] || (paths[e.col] = new Path2D()));
+      drawMesh(e, b, paths[e.col] || (paths[e.col] = new Path2D()), poly && e.st ? 1 + .18 * (e.st === 3 ? p3 : p4) : 1);
       if (e.word && e.ss) labels.push(e);
       if (e.shield && e.ss) { const sp = new Path2D(); sp.arc(e.sx, e.sy, e.ss * e.size * 1.5, 0, TAU); g.globalAlpha = .35 + .3 * kf; g.strokeStyle = P.c; g.lineWidth = 1.5; g.stroke(sp); g.globalAlpha = 1; }
     }
-    for (const c in paths) stroke(paths[c], colOf(c), c === 'b' ? 1.8 : 1.5, 1);
+    for (const c in paths) stroke(paths[c], colOf(c), c === 'b' ? 1.8 : poly && c === 'a' ? 1.5 + 1.2 * p4 : c === 'd' ? 1.5 + 1.2 * p3 : 1.5, 1);
 
     tryLock(now);
 
@@ -1108,7 +1171,7 @@ function frame(ts) {
       for (let i = 0; i < locks.length && i < 8; i++) { const a = -Math.PI / 2 + i * TAU / 8, rr = r + 9; rp.moveTo(ret.x + Math.cos(a) * rr, ret.y + Math.sin(a) * rr); rp.lineTo(ret.x + Math.cos(a) * (rr + 5), ret.y + Math.sin(a) * (rr + 5)); }
       g.globalCompositeOperation = 'lighter'; stroke(rp, locks.length === 8 ? P.b : P.c, 2, 1); g.globalCompositeOperation = 'source-over';
     }
-    hud(now, kf);
+    hud(now, kf, poly ? [p4, p3] : null);
   }
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   if (hurt > .01) { g.fillStyle = 'rgba(255,30,70,' + (hurt * .35).toFixed(3) + ')'; g.fillRect(-20, -20, W + 40, H + 40); }
@@ -1118,7 +1181,7 @@ function frame(ts) {
   }
 }
 
-function hud(now, kf) {
+function hud(now, kf, pulse) {
   const P = pal(), top = SAFE_T + 18, bot = H - SAFE_B;
   S.shown += (S.score - S.shown) * .2; if (Math.abs(S.score - S.shown) < 1) S.shown = S.score;
   g.textBaseline = 'middle'; g.fillStyle = P.c; g.textAlign = 'left';
@@ -1151,6 +1214,14 @@ function hud(now, kf) {
   g.lineWidth = 2; g.beginPath(); g.arc(ex, ey, r + 8, -Math.PI / 2, -Math.PI / 2 + TAU * S.flood / FMAX);
   g.strokeStyle = S.flood >= FMAX ? P.b : 'rgba(255,255,255,.35)'; g.stroke();
   g.beginPath(); g.moveTo(ex, ey - 7); g.lineTo(ex + 6, ey); g.lineTo(ex, ey + 7); g.lineTo(ex - 6, ey); g.closePath(); g.fillStyle = P.c; g.fill();
+  if (pulse) { // square counts 4, triangle counts 3
+    const d = r + 40, a = 9 * (1 + .45 * pulse[0]), c = 10 * (1 + .45 * pulse[1]);
+    g.lineWidth = 2;
+    g.globalAlpha = .35 + .65 * pulse[0]; g.strokeStyle = P.a; g.strokeRect(ex - d - a, ey - a, a * 2, a * 2);
+    g.globalAlpha = .35 + .65 * pulse[1]; g.strokeStyle = P.d; g.beginPath();
+    g.moveTo(ex + d, ey - c); g.lineTo(ex + d + c * .9, ey + c * .6); g.lineTo(ex + d - c * .9, ey + c * .6); g.closePath(); g.stroke();
+    g.globalAlpha = 1;
+  }
   g.lineCap = 'round';
   if (S.flood >= FMAX) { g.font = FONT(700, 13); g.textAlign = 'center'; g.fillStyle = P.b; g.fillText('Flood ready · two fingers', ex, ey + r + 22); }
   const m = S.msgs[0];
@@ -1168,7 +1239,7 @@ function hud(now, kf) {
 
 resize();
 requestAnimationFrame(frame);
-window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }, get CAL() { return CAL; }, get dbg() { return {pend, nextTick, G: groove(), cal}; }};
+window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }, get CAL() { return CAL; }, get dbg() { return {pend, nextTick, G: groove(), cal, HLOG}; }};
 }
 </script>
 </body>
