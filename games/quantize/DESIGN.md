@@ -133,7 +133,12 @@ player's locks and hits:
 | 1 Carrier, 124 BPM | straight 16ths | 0, 6, 12, 18 | four on the floor |
 | 2 Sideband, 130 BPM | 2-step swing | 0, 7, 12, 19 | UK garage: off-16ths late by 58% swing; kick on 1 and the "and" of 3 |
 | 3 Overtone, 140 BPM | club triplets | 0, 8, 16 | Jersey club bounce: kicks 1, 2, 3, then the triplet stutter |
-| 4 Ratio, 120 BPM | 3 against 4 | 0, 6, 8, 12, 16, 18 | two grids at once, see §5g |
+| 4 Ratio, 120 BPM | 3 against 4 | 0, ¼, ⅓, ½, ⅔, ¾ | two grids at once, see §5g |
+| 5 Pentad, 112 BPM | 5 against 4 | 16ths ∪ quintuplets | see §5h |
+| 6 Heptad, 104 BPM | 7 against 4 | 16ths ∪ septuplets | see §5h |
+
+(Positions are fractions of a beat. Since §5h the clock has 840 ticks per beat, so
+the straight 16ths are ticks 0, 210, 420, 630.)
 
 So an 8-lock release *swings* in zone 2 and *bounces* in triplets in zone 3. The
 quantization trick from §1 now carries style, not just correctness. Every boss
@@ -286,10 +291,49 @@ tones and 393 bell and lock tones matched an intended ratio to within 0.0000 cen
 A text level in Ratio lands syllables on both grids (ticks 0 8 18 32 42 56 64). The
 zone follows Overtone in a normal run.
 
-**Not done: 5 and 7.** The clock has 24 ticks per beat, and that divides by 2, 3, 4,
-6 and 8 but not by 5 or 7. The *pitches* 5/4 and 7/4 are already here. The *rhythms*
-need a scheduler that visits only ticks some stream uses: raising the tick count
-to cover them would mean thousands of ticks a second on old phones.
+### 5h. 5 and 7: the clock rework
+
+The 24-tick clock couldn't divide a beat into 5 or 7. I first said a finer clock
+would cost too much on old phones and that it needed a scheduler that skips unused
+ticks. Measuring showed that was wrong. With 6× CPU throttling and a Galaxy S5 viewport, 20 s
+on Carrier layer 5:
+
+| clock | ticks walked | script time | total main-thread time |
+|---|---|---|---|
+| 24 per beat (old) | 49/s | 141–150 ms/s | 964–970 ms/s |
+| 840 per beat (new) | 1,733/s | 163–165 ms/s | 961–970 ms/s |
+
+Rendering saturates the throttled CPU in both cases. The extra ticks add about
+15–20 ms/s of script, so the simple design stands: **840 ticks per beat**. 840 = 24 × 35,
+so every 16th, swing and triplet position of the old clock stays exact, and fifths
+and sevenths of a beat or a bar become exact too. Tick positions are now written as
+fractions of a beat (`BT(7/24)`), not literals. Slot lookup is an `Int16Array`, not
+`indexOf`.
+
+**Two new zones**, built like Ratio (§5g): cubes on 16ths, and the other family on
+n-tuplets. The bass and the bells count *n* per bar, and harmonic *h* rings *h*
+times a bar.
+
+- **Pentad, 5 against 4, 112 BPM.** Pentagonal prisms fire in quintuplets. The tuning
+  is **5-limit**, with no sevens: C otonal (1, 5/4, 3/2, 15/8), F utonal (minor
+  10:12:15), then A-flat on 8/5 (a just chromatic mediant), then G. The bells are
+  the 5th harmonic ×5 per bar against the 4th ×4, then the 2nd and 10th, then the 8th.
+- **Heptad, 7 against 4, 104 BPM.** Heptagonal prisms fire in septuplets. The tuning
+  is **7-limit**: E otonal with the 7/4 seventh, A utonal, then a chord rooted a
+  septimal 7/8 below E (231 cents down, between a tone and a minor third), then B.
+  The bells are the 7th harmonic ×7 per bar against the 4th ×4.
+
+The zones slow down as the odd number grows, because 7 per beat at 104 BPM is
+already 12 notes a second.
+
+Verified headless:
+- In bot runs, 190 hits across the three polyrhythm zones were all on their own
+  stream's grid, with none on the wrong stream.
+- 194 hit tones and 1,008 bell and lock tones matched their intended ratios to
+  0.0000 cents.
+- Zones 1–3 on the new clock: 0 of 69 hits off their groove.
+- Tyger's first line lands on identical beats on both clocks: 0, ½, 1, 1½, 2, 2¼,
+  2¾.
 
 ## 6. Known limits
 
@@ -305,3 +349,45 @@ to cover them would mean thousands of ticks a second on old phones.
   leaving a long rest.
 - Text levels need `cmu-phones.txt` beside `index.html` (served over HTTP; opening
   the file directly from disk blocks the fetch).
+
+## 7. Unbuilt: stranger time
+
+Ideas, ranked by how well they fit a game whose core trick is quantizing the
+player's input.
+
+1. **Metronomes running down.** Ligeti's *Poème symphonique* (1962) is for 100
+   metronomes set to different tempos, left to run down until one remains. As a
+   zone or boss, each shape family has its own tempo and every kill stops one
+   metronome. You start in rhythmic noise and the pulse appears as you clear it.
+   This inverts REZ: there, the beat is given and you decorate it. Here you *earn*
+   the beat. Needs float-time streams (below).
+2. **Phasing as the build.** In Reich's *Piano Phase* (1967), two players play one
+   pattern, and one creeps ahead until they realign. Two identical streams, one a
+   hair faster, drift apart during the build, and the drop is the bar where they
+   line up again. The build/drop shape would come out of the arithmetic. Needs
+   float-time streams.
+3. **Speech as the only clock.** Text levels currently snap each syllable to the
+   groove. At 840 ticks per beat a tick is 0.6 ms at 120 BPM, so a "no grid" text
+   level could land shots on the predicted syllable onsets themselves. This is
+   Partch's *Barstow* (1941) idea, with the voice setting the rhythm. This is the
+   cheapest of the seven: one new groove whose slots come from the current line.
+4. **Metric modulation as the drop.** Elliott Carter's technique: a subdivision of
+   the old tempo becomes the new beat. In Ratio, the drop could turn the triplets
+   into the new quarter notes, so the tempo jumps by 4/3 to a pulse the player is
+   already playing. Over a zone the tempo climbs by just ratios, Cowell's
+   rhythm–pitch identity again. The existing tempo-change hook covers it.
+5. **Irama.** In Javanese gamelan, moving to a slower irama level halves the tempo
+   while the elaborating parts double their density relative to the core melody.
+   As a layer rule it would replace "add an instrument": each layer slows down and
+   thickens at once.
+6. **Additive meters.** Balkan 7/8 counted 2+2+3, or 9/8 as 2+2+2+3. Uneven beats
+   make the shot grid limp. Bar length is a constant (`TPBAR`) in about 20 places,
+   so this means a refactor to variable bar lengths.
+7. **Euclidean grids** (Toussaint, 2005): k onsets spread as evenly as possible over
+   n steps. E(3,8) is the tresillo, E(5,8) the cinquillo. A zone could grow its grid
+   per layer: E(5,13), then E(7,13). It's even but never square.
+
+"Float-time streams" means a stream whose pulses aren't on the tick grid: irrational
+or drifting periods. Nancarrow's player-piano canons in irrational tempo ratios
+are the extreme case. That needs one master stream for the bar, chords and drops,
+plus other streams computed in seconds. It's the one real architecture change left.
