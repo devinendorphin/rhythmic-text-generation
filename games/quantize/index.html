@@ -238,7 +238,7 @@ const ZONES = [
     bells: [[5, 1, .14], [4, 1, .09], [2, 4, .08], [10, 4, .04], [8, 7, .035]],
     shapes: ['cube', 'pent'], motif: motif(55)},
   /* Heptad: 7 against 4, tuned 7-limit. E otonal, A utonal, then the root a septimal 7/8 down, B otonal. */
-  {name: 'Heptad', tag: '7 vs 4', bpm: 104, sides: 7, groove: GROOVES.poly7, ji: true, odd: 'hept', hint: 'Cubes fire in 4s, heptagons in 7s',
+  {name: 'Heptad', tag: '7 vs 4', bpm: 104, sides: 7, groove: GROOVES.poly7, ji: true, odd: 'hept', metroBoss: true, hint: 'Cubes fire in 4s, heptagons in 7s',
     pal: {bg: '#090510', a: '#ffa24c', b: '#ff4f6d', c: '#fbf3ff', d: '#c69bff'},
     chords: chords([[40, 64, OTON], [40 + J(4 / 3), 64 + J(4 / 3), UTON], [40 + J(7 / 8), 64 + J(7 / 8), OTON], [40 + J(3 / 2), 52 + J(3 / 2), OTON]]),
     bells: [[7, 1, .13], [4, 1, .09], [2, 4, .08], [14, 4, .03], [8, 7, .035]],
@@ -282,6 +282,13 @@ function prism(n) { // an n-gon front and back, joined: reads as its n-gon face-
   return {v, e};
 }
 MESH.pent = prism(5); MESH.hept = prism(7);
+(function () { // a metronome: an upright tapered box (the arm is drawn separately, swinging in its own time)
+  const v = [], e = [], w = [[.6, -1, .38], [.2, .9, .16]];
+  w.forEach(([hx, y, hz]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(c => v.push([c[0] * hx, y, c[1] * hz])));
+  for (let i = 0; i < 4; i++) e.push([i, (i + 1) % 4], [4 + i, 4 + (i + 1) % 4], [i, 4 + i]);
+  const r = Math.max.apply(null, v.map(q => Math.hypot(q[0], q[1], q[2])));
+  MESH.metro = {v: v.map(q => [q[0] / r, q[1] / r, q[2] / r]), e};
+})();
 const SYLMESH = ['tetra', 'tetra', 'octa', 'cube', 'icosa'];
 
 /* ---------- audio ---------- */
@@ -400,6 +407,7 @@ function scheduler() {
   while (nextTime < ac.currentTime + LOOK) {
     if (S.tempoAt && nextTick === S.tempoAt.tick) { tickDur = 60 / S.tempoAt.bpm / TPB; S.tempoAt = null; }
     scheduleTick(nextTick, nextTime);
+    metroRun(nextTime + tickDur);
     nextTime += tickDur; nextTick++;
   }
 }
@@ -511,6 +519,12 @@ function music(s, t, bar, slot, spb, ch) {
    and the pitch ratio are the same numbers (5 pulses sing the 5th harmonic, 4 the 4th). */
 function musicPoly(s, t, bar, ch, L, build, lastBar, half) {
   const Z = zoneDef(), n = Z.groove.odd, p = s % TPBAR, q = s % TPB, on4 = p % TPB === 0, onN = p % (TPBAR / n) === 0, R = mf(ch.b + 12);
+  const MB = S.boss && S.boss.metro ? S.boss : null;
+  if (MB) { // metronome boss: silence, then kick, then bass and hats, then bells; all of it once the core is alone
+    const f = MB.stopped / MB.total; half = false;
+    L = MB.alone ? 7 : f < .25 ? 0 : f < .5 ? 1 : f < .75 ? 3 : 4;
+    if (L === 0) { if (p === 0) pad(t, ch.n.map(mf), tickDur * TPBAR - .05, .02); return; }
+  }
   const T16 = TPB / 4, Tn = TPB / n;
   const kickOn = half ? (p === 0 || p === 2.5 * TPB) : on4, clapOn = half ? p === 2 * TPB : (p === TPB || p === 3 * TPB);
   if (kickOn && !lastBar && L >= (S.text ? 3 : 1)) kick(t, .95);
@@ -696,7 +710,61 @@ function enemyFire(s, t, ch) {
     if (Math.random() < D.fire) { fireBullet(epos(e, b), s, t, 4, mf(ch.b + 12)); cap--; }
   }
 }
+/* The metronome boss (after Ligeti's Poème symphonique for 100 metronomes). Each metronome is
+   a stream in audio time, not on the tick grid: tempos are ratios of the zone tempo, half of them
+   just (they realign with the beat) and half irrational (they never do, as in Nancarrow's canons).
+   The master beat is silent at first; every metronome stopped brings part of it back. The core
+   ticks at the zone tempo, so the last one standing is the beat. */
+const METRO_RATIOS = [[1 / 2, '1/2'], [2 / 3, '2/3'], [3 / 4, '3/4'], [5 / 4, '5/4'], [4 / 3, '4/3'], [3 / 2, '3/2'], [5 / 3, '5/3'], [7 / 4, '7/4'],
+  [Math.SQRT1_2, '1/√2'], [2 / (1 + Math.sqrt(5)), '1/φ'], [Math.PI / 4, 'π/4'], [Math.sqrt(5) / 2, '√5/2'], [Math.E / 2, 'e/2'], [Math.SQRT2, '√2'], [Math.PI / 2, 'π/2'], [(1 + Math.sqrt(5)) / 2, 'φ']];
+function spawnMetro(s, t) {
+  const per0 = tickDur * TPB, b0 = s / TPB, n = LOWAUDIO ? 10 : 16;
+  const core = ent('core', {hp: 16, mesh: 'metro', upright: true, size: 5, col: 'b', b0, t0: t, shield: true,
+    per: per0, ph0: t, next: t, ratio: 1, label: '1/1', keys: lifeWrap(() => [0, .02 * SPY(), 82], 1e9)});
+  const pos = [];
+  [.8, .45, -.45, -.8].forEach((y, r) => [-.78, -.26, .26, .78].forEach(x => pos.push([x + (r % 2 ? .1 : -.1), y])));
+  const order = METRO_RATIOS.map((m, i) => [Math.random(), i]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
+  const metros = [core];
+  for (let i = 0; i < n; i++) {
+    const R = METRO_RATIOS[LOWAUDIO ? i * 16 / n | 0 : order[i]], P = pos[order[(i + 5) % 16]], per = per0 / R[0], ph0 = t + Math.random() * per;
+    // three hits each, every one waiting for that metronome's own click. All are wound for about the
+    // same number of swings, so the fast ones run down first and the slow ones last, as in the piece.
+    metros.push(ent('metro', {hp: 3, mesh: 'metro', upright: true, size: 2.4, col: 'd', b0, t0: t, per, ph0, next: ph0, ratio: R[0], label: R[1],
+      windEnd: ph0 + per * (75 + Math.random() * 30), keys: lifeWrap(k => [P[0] * SPX(), P[1] * SPY() + .3 * Math.sin(k * .7 + i), 58 + (i % 3) * 5], 1e9)}));
+  }
+  S.boss = {core, round: 0, metro: true, metros, total: n, stopped: 0, alone: false};
+  at(t, () => msg('Metronomes', 'Stop them. One pulse is left'));
+}
+function metroClick(e, t) { // a wood click, brighter for faster metronomes; the core is lower and louder
+  const core = e.kind === 'core', d = panTo(e.sx, bus.music);
+  noise(t, .02, core ? .3 : .13, 'bandpass', core ? 1100 : 1600 * Math.sqrt(e.ratio), core ? 3 : 6, d);
+  if (core) osc('sine', 880, t, .04, eg(t, .12, .001, .03, d));
+}
+function metroRun(t1) {
+  const B = S.boss;
+  if (!B || !B.metro || S.mode !== 'play') return;
+  for (const e of B.metros) {
+    while (!e.stopped && e.next < t1) {
+      if (e.windEnd && e.next > e.windEnd) { metroStop(e, e.next, false); break; } // ran down by itself
+      metroClick(e, e.next);
+      e.next += e.per;
+    }
+  }
+}
+function metroStop(e, t, killed) {
+  if (e.stopped) return;
+  e.stopped = true; e.stopT = t;
+  if (!killed) { e.dead = true; at(t, () => { e.deathT = t + 1.5; }); } // frozen arm, then gone
+  const B = S.boss;
+  if (!B || e.kind === 'core') return;
+  B.stopped++;
+  if (B.stopped >= B.total && !B.alone) {
+    B.alone = true; B.core.shield = false; crash(t, .3);
+    at(t, () => { S.dropT = t; msg('One pulse left', 'Lock it: every hit lands on the beat'); });
+  }
+}
 function spawnBoss(s, t) {
+  if (zoneDef().metroBoss) return spawnMetro(s, t);
   const core = ent('core', {hp: 12, mesh: 'icosa', size: 7, col: 'b', b0: s / TPB, t0: t, shield: true,
     keys: lifeWrap(k => [Math.sin(k * .5) * .2 * SPX(), (.1 + .08 * Math.cos(k * .7)) * SPY(), 75], 1e9)});
   S.boss = {core, round: 0};
@@ -711,6 +779,12 @@ function spawnSats(s, t, n) {
   }
 }
 function bossFire(s, t, ch, beat) {
+  if (S.boss.metro) { // shots come from a random running metronome, on beats 1 and 3
+    const live = S.boss.metros.filter(e => !e.stopped && !e.dead);
+    if ((beat === 0 || beat === 2) && live.length && S.ents.filter(e => e.kind === 'bullet' && !e.dead).length < 3)
+      fireBullet(epos(live[Math.floor(Math.random() * live.length)], s / TPB), s, t, 4, mf(ch.b + 12));
+    return;
+  }
   const R = S.boss.round;
   if ((beat === 0 || beat === 2 || (R && beat === 3)) && S.ents.filter(e => e.kind === 'bullet' && !e.dead).length < 4 + R)
     fireBullet(epos(S.boss.core, s / TPB), s, t, 4, mf(ch.b + 12));
@@ -728,7 +802,10 @@ function epos(e, b) {
 /* ---------- hits and kills (decided on the audio clock) ---------- */
 function hit(e, i, n, s, t) {
   const tones = toneSet(chordAt(s));
-  if (e.word) { // a word sings its syllables: stressed ones high and loud, unstressed low
+  if (e.per) { // a metronome sings its tempo ratio as an interval (octave-reduced), climbing its own harmonics
+    let r = e.ratio; while (r < 1) r *= 2; while (r >= 2) r /= 2;
+    hitFx(t, mf(chordAt(s).b + 24) * r * (4 + i % 8) / 4, e.sx, 1);
+  } else if (e.word) { // a word sings its syllables: stressed ones high and loud, unstressed low
     const j = Math.min(e.word.d.length - 1, e.hp0 - e.hp), st = e.word.m[j];
     hitFx(t, mf(tones[(st ? 3 : 0) + (i % 3)] + 12), e.sx, st ? 1.1 : .6);
   } else if (zoneDef().ji) { // cubes climb the harmonic series 4/4..11/4; the other family its mirror, 11/11..11/4
@@ -750,12 +827,13 @@ function kill(e, s, t, n) {
   else if (e.kind === 'sat') {
     pts = 300;
     if (S.boss && !S.ents.some(x => x.kind === 'sat' && !x.dead)) { S.boss.core.shield = false; at(t, () => msg('Shield down', 'Lock the core, many times')); }
-  } else if (e.kind === 'core') { pts = 5000; bossHit(s, t); }
+  } else if (e.kind === 'metro') { pts = 300; metroStop(e, t, true); }
+  else if (e.kind === 'core') { pts = 5000; bossHit(s, t); }
   at(t, () => { e.deathT = t; S.score += pts; burst(e, e.kind === 'core' ? 60 : e.kind === 'gate' ? 40 : 14); buzz(e.kind === 'core' ? 120 : 12); });
 }
 function bossHit(s, t) {
   const B = S.boss;
-  if (B.round === 0) {
+  if (B.round === 0 && !B.metro) {
     B.round = 1;
     B.core = ent('core', {hp: 18, mesh: 'icosa', size: 7, col: 'b', b0: B.core.b0, t0: t, shield: true, keys: B.core.keys});
     spawnSats(s, t, 10);
@@ -803,6 +881,14 @@ function release(now) {
   const ST = groove().streams, nx = {}, cnt = {};
   locks.forEach((e, i) => {
     let h, k = i;
+    if (e.per) { // a metronome: its own next click, in audio time, off the tick grid
+      const from = Math.max(nx['m' + e.id] || 0, tickTime(s0)), c = e.ph0 + Math.ceil((from - e.ph0) / e.per + 1e-6) * e.per;
+      nx['m' + e.id] = c; k = cnt['m' + e.id] = cnt['m' + e.id] === undefined ? 0 : cnt['m' + e.id] + 1;
+      h = Math.max(nextTick, nextTick + Math.floor((c - nextTime) / tickDur)); hs = Math.max(hs, h);
+      S.proj.push({e, t0: now, t1: c, ox: EX, oy: EY, c: (Math.random() - .5) * 260});
+      pendAt(h, () => { HLOG.push({s: h, st: 'm', i: k, ph: (c - e.ph0) / e.per}); if (HLOG.length > 64) HLOG.shift(); hit(e, k, n, h, c); });
+      return;
+    }
     if (ST) { // each shape's hits run on its own stream: cubes on 16ths, pyramids on triplets
       const st = stOf(e), step = ST[st];
       h = (nx[st] === undefined ? s0 : nx[st]) + 1; while (h % step) h++;
@@ -1061,7 +1147,7 @@ function proj(x, y, z) {
 }
 function drawMesh(e, b, path, sc) {
   const M = MESH[e.mesh], p = epos(e, b), sb = Math.floor(b) + stepEase(b - Math.floor(b)), size = e.size * (sc || 1);
-  const ax = e.rot + sb * Math.PI / 4 * (e.id % 2 ? 1 : -1), ay = e.rot * .7 + b * .35;
+  const ax = e.upright ? 0 : e.rot + sb * Math.PI / 4 * (e.id % 2 ? 1 : -1), ay = e.upright ? .35 * Math.sin(b * .2 + e.rot) : e.rot * .7 + b * .35;
   const ca = Math.cos(ax), sa = Math.sin(ax), cb = Math.cos(ay), sb2 = Math.sin(ay), pr = [];
   for (const v of M.v) {
     const x = v[0] * size, y = v[1] * size, z = v[2] * size, y1 = y * ca - z * sa, z1 = y * sa + z * ca;
@@ -1070,6 +1156,14 @@ function drawMesh(e, b, path, sc) {
   const c = proj(p[0], p[1], p[2]);
   if (c) { e.sx = c[0]; e.sy = c[1]; e.ss = c[2]; e.sz = p[2]; } else e.ss = 0;
   for (const ed of M.e) { const A = pr[ed[0]], B = pr[ed[1]]; if (A && B) { path.moveTo(A[0], A[1]); path.lineTo(B[0], B[1]); } }
+}
+function drawArm(e, b, now, path) { // the pendulum is at an extreme on every click, like a real metronome
+  const p = epos(e, b), sz = e.size, tt = e.stopped ? Math.min(now, e.stopT) : now, th = .55 * Math.cos(Math.PI * (tt - e.ph0) / e.per);
+  const px = p[0], py = p[1] - .45 * sz, L = 1.55 * sz, tx = px + Math.sin(th) * L, ty = py + Math.cos(th) * L;
+  const A = proj(px, py, p[2] - .5), B = proj(tx, ty, p[2] - .5), m = .62, wx = px + Math.sin(th) * L * m, wy = py + Math.cos(th) * L * m;
+  const C = proj(wx - Math.cos(th) * .28 * sz, wy + Math.sin(th) * .28 * sz, p[2] - .5), D = proj(wx + Math.cos(th) * .28 * sz, wy - Math.sin(th) * .28 * sz, p[2] - .5);
+  if (A && B) { path.moveTo(A[0], A[1]); path.lineTo(B[0], B[1]); }
+  if (C && D) { path.moveTo(C[0], C[1]); path.lineTo(D[0], D[1]); }
 }
 function stroke(path, col, w, glow) {
   g.strokeStyle = col;
@@ -1153,7 +1247,8 @@ function frame(ts) {
     for (const e of S.ents) {
       if (now < e.t0 || (e.deathT && now >= e.deathT)) continue;
       drawMesh(e, b, paths[e.col] || (paths[e.col] = new Path2D()), poly && e.st ? 1 + .18 * (e.st !== 4 ? p3 : p4) : 1);
-      if (e.word && e.ss) labels.push(e);
+      if ((e.word || e.label) && e.ss) labels.push(e);
+      if (e.per && e.ss) drawArm(e, b, now, paths[e.col]);
       if (e.shield && e.ss) { const sp = new Path2D(); sp.arc(e.sx, e.sy, e.ss * e.size * 1.5, 0, TAU); g.globalAlpha = .35 + .3 * kf; g.strokeStyle = P.c; g.lineWidth = 1.5; g.stroke(sp); g.globalAlpha = 1; }
     }
     for (const c in paths) stroke(paths[c], colOf(c), c === 'b' ? 1.8 : poly && c === 'a' ? 1.5 + 1.2 * p4 : c === 'd' ? 1.5 + 1.2 * p3 : 1.5, 1);
@@ -1191,7 +1286,9 @@ function frame(ts) {
     stroke(lp, P.c, 1.6, 0);
     g.globalCompositeOperation = 'source-over';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const e of labels) { // words: the label swells when its syllable sounds in the drum track
+    g.font = FONT(500, 12);
+    for (const e of labels) if (e.label) { g.fillStyle = e.stopped ? 'rgba(255,255,255,.35)' : colOf(e.col); g.fillText(e.label, e.sx, e.sy + Math.max(14, e.ss * e.size * 1.1) + 8); }
+    for (const e of labels) if (e.word) { // words: the label swells when its syllable sounds in the drum track
       const sing = e.sing ? Math.exp(-Math.max(0, now - e.sing) * 6) : 0, px = Math.round(13 + 5 * sing);
       g.font = FONT(700, px); g.fillStyle = e.word.oov ? '#c9c6d6' : (sing > .3 ? P.c : P.a);
       g.fillText(e.word.w + (e.word.oov ? '?' : ''), e.sx, e.sy + Math.max(14, e.ss * e.size * 1.3) + 8);

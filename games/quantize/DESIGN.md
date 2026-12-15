@@ -335,6 +335,41 @@ Verified headless:
 - Tyger's first line lands on identical beats on both clocks: 0, ½, 1, 1½, 2, 2¼,
   2¾.
 
+### 5i. The metronome boss (Heptad)
+
+Ligeti's *Poème symphonique* (1962) is for 100 metronomes, wound and set to different
+tempos, left to run down until one remains. Heptad's boss stages it as a game: in REZ
+the beat is given and you decorate it; here you clear the noise until the beat is left.
+
+- **Streams in audio time.** Each metronome is a stream with its own period, scheduled
+  at exact `AudioContext` times rather than on the tick grid. This is the first
+  stream type the tick clock doesn't constrain. `metroRun` walks them in time order
+  alongside the ticks, so a kill silences every later click.
+- **Tempos.** There are 16 (10 on low-end audio), all ratios of the zone tempo. Half
+  are just (1/2, 2/3, 3/4, 5/4, 4/3, 3/2, 5/3, 7/4), so they keep realigning with the
+  beat. Half are irrational (1/√2, 1/φ, π/4, √5/2, e/2, √2, π/2, φ), so they never
+  realign, as in Nancarrow's canons. Each metronome shows its ratio, and its arm
+  swings in its own time, reaching an extreme on every click.
+- **Shots.** A shot at a metronome lands on that metronome's next click, not on
+  the grid. Its pitch is its tempo ratio heard as an interval (octave-reduced) and
+  climbing its own harmonics: Cowell's rhythm–pitch identity again. A metronome
+  takes three hits, so slow ones take longer to stop.
+- **The beat comes back.** With no metronome stopped, the zone's drums are silent and
+  only a quiet pad holds the harmony. At a quarter stopped the kick returns, at half
+  the bass and hats, at three quarters the bells. When only the core is left, the
+  shield drops, the full track crashes in, and the core ticks at the zone tempo, so
+  every hit on it falls on the beat.
+- **Running down.** Each metronome is wound for 75–105 swings, so fast ones stop
+  first and slow ones last, as in the piece. Left idle in a test, the first nine
+  to stop ran at 130–182 bpm, between 34 and 42 s in. A player who never fires still
+  reaches the core, more slowly and with fewer points.
+
+Verified headless: 64 bot hits on metronomes and the core all landed on that
+metronome's own click, to within 3.6×10⁻¹⁵ of a period. The stages
+(silence → kick → bass and hats → bells → one pulse) played in order, the zone cleared
+and the run looped to zone 1. A bot clears the field in 4.3 s, which no thumb can.
+A human needs at least six full sweeps for the 48 metronome hits.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus
@@ -355,17 +390,12 @@ Verified headless:
 Ideas, ranked by how well they fit a game whose core trick is quantizing the
 player's input.
 
-1. **Metronomes running down.** Ligeti's *Poème symphonique* (1962) is for 100
-   metronomes set to different tempos, left to run down until one remains. As a
-   zone or boss, each shape family has its own tempo and every kill stops one
-   metronome. You start in rhythmic noise and the pulse appears as you clear it.
-   This inverts REZ: there, the beat is given and you decorate it. Here you *earn*
-   the beat. Needs float-time streams (below).
+1. **Metronomes running down.** Built as Heptad's boss: see §5i.
 2. **Phasing as the build.** In Reich's *Piano Phase* (1967), two players play one
    pattern, and one creeps ahead until they realign. Two identical streams, one a
    hair faster, drift apart during the build, and the drop is the bar where they
-   line up again. The build/drop shape would come out of the arithmetic. Needs
-   float-time streams.
+   line up again. The build/drop shape would come out of the arithmetic. The
+   metronome boss's audio-time streams can carry it.
 3. **Speech as the only clock.** Text levels currently snap each syllable to the
    groove. At 840 ticks per beat a tick is 0.6 ms at 120 BPM, so a "no grid" text
    level could land shots on the predicted syllable onsets themselves. This is
@@ -387,7 +417,6 @@ player's input.
    n steps. E(3,8) is the tresillo, E(5,8) the cinquillo. A zone could grow its grid
    per layer: E(5,13), then E(7,13). It's even but never square.
 
-"Float-time streams" means a stream whose pulses aren't on the tick grid: irrational
-or drifting periods. Nancarrow's player-piano canons in irrational tempo ratios
-are the extreme case. That needs one master stream for the bar, chords and drops,
-plus other streams computed in seconds. It's the one real architecture change left.
+Streams whose pulses aren't on the tick grid now exist: the metronome boss (§5i)
+runs them in audio time beside the tick clock, which still owns the bar, chords and
+drops. Phasing and Nancarrow-style irrational canons can reuse them.
