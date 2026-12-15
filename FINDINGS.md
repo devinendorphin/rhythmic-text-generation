@@ -108,7 +108,8 @@ rhythm number off a model-generated text.
 ## 2026-12-15: metricality has a chance floor of 0.6–0.7
 
 Found while running cobralingus's model gates through this toolkit
-(`cobralingus/experiments/gate-rhythm/`, `excess.py`). Not yet acted on in code.
+(`cobralingus/experiments/gate-rhythm/`, `excess.py`). Acted on the same day: see
+"Change made" at the end of this section.
 
 `MeterDetector` scores each line by the best match over five feet and every
 phase offset (15 alignments), then averages over lines. A best-of-15 match is
@@ -147,3 +148,11 @@ experiment does this). On that measure Whitman's free verse sits near chance
 `metricality_z` to `MeterDetector` would be a new field next to the old one,
 not a change to it, so earlier numbers stay comparable. It needs a fixed seed
 for reproducibility and costs a few hundred rescans per text.
+
+**Change made.** `MeterDetector` now also returns `metricality_chance` (mean
+over 200 within-line shuffles, fixed seed) and `metricality_z`. The old
+`metricality` field and `RhythmicFingerprint` are unchanged, so earlier numbers
+stay comparable. On the repo's own examples: Sonnet 18 z = 4.89, Tyger 2.83,
+`prose.txt` 0.87. `metricality_z` is `None` when shuffling can't change
+anything (every line one syllable, or no stresses), which are exactly the
+cases where raw metricality reads 1.0 or 0.92 for no reason. Four tests added.

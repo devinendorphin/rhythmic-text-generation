@@ -66,6 +66,41 @@ def test_verse_more_metrical_than_prose():
     assert sonnet > prose
 
 
+WHITMAN = (
+    "I celebrate myself, and sing myself,\n"
+    "And what I assume you shall assume,\n"
+    "For every atom belonging to me as good belongs to you."
+)
+
+
+def test_metricality_chance_floor_is_high():
+    # A best-of-15 alignment fits random stress order well: the floor is
+    # far above zero, so raw metricality can't be read on an absolute scale.
+    report = MeterDetector().analyze(PROSE)
+    assert report["metricality_chance"] > 0.5
+
+
+def test_metricality_z_separates_verse_from_free_verse():
+    tyger = MeterDetector().analyze(TYGER)["metricality_z"]
+    sonnet = MeterDetector().analyze(SONNET)["metricality_z"]
+    whitman = MeterDetector().analyze(WHITMAN)["metricality_z"]
+    assert tyger > 2 and sonnet > 2      # metred verse: well above chance
+    assert abs(whitman) < 1.5            # free verse: near chance
+
+
+def test_metricality_z_none_when_shuffling_changes_nothing():
+    # One-syllable lines and stressless text score high raw metricality
+    # (1.0 and 0.92) but there is no order to beat chance with.
+    assert MeterDetector().analyze("night\nbright\nfire")["metricality_z"] is None
+    assert MeterDetector().analyze("of the\nin a")["metricality_z"] is None
+
+
+def test_metricality_z_is_reproducible():
+    a = MeterDetector().analyze(SONNET)
+    b = MeterDetector().analyze(SONNET)
+    assert a["metricality_z"] == b["metricality_z"]
+
+
 def test_variability_reports_all_measures():
     report = RhythmVariability().analyze(SONNET)
     assert report["npvi_inter_stress"] is not None
