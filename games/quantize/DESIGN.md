@@ -374,7 +374,8 @@ A human needs at least six full sweeps for the 48 metronome hits.
 **First human playtest (phone, 2026-12-15):** "rather formidable", and beaten. The
 metronomes firing at the player read as "the little ones in a circle shooting". The
 worry that a human would clear the field too fast to hear the beat come back didn't
-show up as a complaint. Whether the stages were audible as stages is still unasked.
+show up as a complaint. Asked whether the beat came back as metronomes stopped: "yeah
+I could hear the drums come back." So the noise-to-pulse arc survives human pacing.
 
 ### 5j. Zone 7, Phase: the build is a phase shift
 
