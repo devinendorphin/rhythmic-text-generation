@@ -227,6 +227,32 @@ lock quota and music density. Boss starts spawn the boss after one bar of
 half-time drums. After you clear a picked zone, play continues into the next
 zone at layer 1, as in a normal run.
 
+### 5f. Difficulty curve (retuned after play)
+
+Playing it, layer 6 was "really, really hard — the polygons come at you very
+fast". In the code, layer difficulty came from formulas that stepped at
+different layers, so the steps piled up. At layer 5, enemy shots went from a 4-beat
+to a 3-beat flight, and formations started arriving every bar instead of every
+other bar. At layer 6, one more shot could be in flight at once. Now a single
+table `DIFF` sets each layer, and shots always take 4 beats to arrive (1.94 s at
+124 bpm, 1.71 s at 140). Layers add shots, never speed.
+
+Measured with no input and the player kept alive, 45 s per layer, zone 1 (124 bpm):
+
+| layer | old shots/min | old flight | new shots/min | new flight |
+|---|---|---|---|---|
+| 2 | 12 | 1.94 s | 7 | 1.94 s |
+| 3 | 21 | 1.94 s | 21 | 1.94 s |
+| 4 | 40 | 1.94 s | 27 | 1.94 s |
+| 5 | 44 | 1.45 s | 24 | 1.94 s |
+| 6 | 65 | 1.45 s | 31 | 1.94 s |
+| 7 | 73 | 1.45 s | 40 | 1.94 s |
+
+Single 45 s runs are noisy (new 4 vs 5 is noise, not a dip). Zone 3 at 140 bpm
+went from 72 shots/min with a 1.29 s flight at layer 6 to 35 with 1.71 s. Whether
+the top layers are now too gentle is a playtesting question. Retune by editing
+`DIFF`, not by adding formulas.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus

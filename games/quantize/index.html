@@ -545,6 +545,18 @@ const FORMS = {
   snake: (n, i) => k => { const q = k - i; return [.7 * Math.sin(q * .9) * SPX(), .5 * Math.sin(q * 1.4 + 1) * SPY(), 50]; },
   cross: (n, i) => k => { const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]][(i + Math.floor(k / 2)) % 4]; return [c[0] * .55 * SPX(), c[1] * .5 * SPY(), 44 + (i >= 4 ? 16 : 0)]; }
 };
+/* Difficulty per layer, as one table so no single step is a cliff. Enemy shots always take
+   4 beats to arrive (1.9 s at 124 bpm, 1.7 s at 140): the layers add more shots, never faster
+   ones. cap = shots in flight at once, fire = chance per shooter per beat, every = bars between
+   formations, live = most drones on screen. Measured rates are in DESIGN.md 5f. */
+const DIFF = [null,
+  {cap: 1, fire: .040, every: 2, live: 6},
+  {cap: 1, fire: .045, every: 2, live: 8},
+  {cap: 2, fire: .050, every: 2, live: 9},
+  {cap: 2, fire: .055, every: 2, live: 10},
+  {cap: 2, fire: .060, every: 2, live: 11},
+  {cap: 3, fire: .065, every: 2, live: 12},
+  {cap: 3, fire: .070, every: 1, live: 13}];
 function spawnLogic(s, t, bar) {
   if (S.bossPending && bar >= 1) { // started from the level select at the boss
     S.bossPending = false; spawnBoss(s, t);
@@ -554,8 +566,8 @@ function spawnLogic(s, t, bar) {
   if (bar < S.introUntil) return;
   if (S.layer < 8) {
     if (!S.text) {
-      const live = S.ents.filter(e => !e.dead && e.kind === 'drone').length, every = S.layer >= 5 ? 1 : 2;
-      if ((bar % every === 0 || live === 0) && live < 5 + S.layer * 1.5) spawnFormation(s, t);
+      const live = S.ents.filter(e => !e.dead && e.kind === 'drone').length, D = DIFF[Math.min(S.layer, 7)];
+      if ((bar % D.every === 0 || live === 0) && live < D.live) spawnFormation(s, t);
     }
     if (!S.gate && S.progress >= S.need && S.dropStep < 0) {
       S.gate = ent('gate', {hp: 4 + Math.floor(S.layer / 2), mesh: 'gate', size: 4.2, col: 'c', b0: s / TPB, t0: t,
@@ -588,13 +600,13 @@ function fireBullet(from, s, t, beats, f) {
 }
 function enemyFire(s, t, ch) {
   const b = s / TPB, nb = S.ents.filter(e => e.kind === 'bullet' && !e.dead).length;
-  let cap = 1 + Math.floor(S.layer / 2) - nb;
+  const D = DIFF[Math.min(S.layer, 7)];
+  let cap = D.cap - nb;
   if (cap <= 0) return;
-  const beats = S.layer >= 5 ? 3 : 4;
   for (const e of S.ents) {
     if (cap <= 0) break;
     if (e.dead || !e.shooter || b - e.b0 < 2 || b - e.b0 > 9) continue;
-    if (Math.random() < .03 + .012 * S.layer) { fireBullet(epos(e, b), s, t, beats, mf(ch.b + 12)); cap--; }
+    if (Math.random() < D.fire) { fireBullet(epos(e, b), s, t, 4, mf(ch.b + 12)); cap--; }
   }
 }
 function spawnBoss(s, t) {
