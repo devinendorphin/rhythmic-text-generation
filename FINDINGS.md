@@ -102,3 +102,48 @@ tool returns it as `dictionary_coverage` alongside the existing
 property of the install, `True` even for pure noise — which is not the question
 that qualifies a measurement. Read `dictionary_coverage` before reading any
 rhythm number off a model-generated text.
+
+---
+
+## 2026-12-15: metricality has a chance floor of 0.6–0.7
+
+Found while running cobralingus's model gates through this toolkit
+(`cobralingus/experiments/gate-rhythm/`, `excess.py`). Not yet acted on in code.
+
+`MeterDetector` scores each line by the best match over five feet and every
+phase offset (15 alignments), then averages over lines. A best-of-15 match is
+never near zero. Shuffling the stresses inside each line keeps their number
+and destroys their order, and it still scores:
+
+| text | real | shuffled (mean of 300) |
+|---|---|---|
+| Blake, Tyger st. 1 | 0.830 | 0.702 |
+| Dickinson, st. 1 | 0.830 | 0.732 |
+| Whitman, Song of Myself ll. 1–3 | 0.695 | 0.674 |
+| Austen, opening sentence | 0.576 | 0.646 |
+| four literary prose openings, mean | 0.616 | 0.629 |
+| four plain-prose texts, mean | 0.631 | 0.604 |
+
+So the docstring's bands ("≥ ~0.8 reads as clearly metrical, ≤ ~0.6 as
+prose-like") mostly describe the floor. Prose scores *at* chance, not at some
+characteristic prose level, and verse beats chance by about 0.075 on these
+texts. Three consequences:
+
+1. **Short lines score higher by chance.** A one-syllable line always scores
+   1.0. A text of one-word lines (cobralingus's `DELAY` echoes, or a list)
+   reads as near-perfect metre, and the meter name comes out as "iambic 0-foot",
+   because the modal line rounds to zero feet.
+2. **Unstressed text scores high.** A text with no stresses at all matches the
+   zeros of every template: "In the of the / or / Could" scores 0.92.
+3. **Comparisons between texts of different line lengths are confounded.** A
+   transformation that lengthens lines lowers the floor, so raw metricality falls
+   even if the stress order is unchanged.
+
+**What fixes it:** report metricality against the text's own chance level, as
+a z-score over within-line shuffles (`excess.py` in the cobralingus
+experiment does this). On that measure Whitman's free verse sits near chance
+(z = 0.50), Tyger is clearly metrical (2.95), and Austen is below chance
+(−1.40), which is the ordering a reader would give. Adding
+`metricality_z` to `MeterDetector` would be a new field next to the old one,
+not a change to it, so earlier numbers stay comparable. It needs a fixed seed
+for reproducibility and costs a few hundred rescans per text.
