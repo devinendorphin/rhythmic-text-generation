@@ -404,6 +404,11 @@ Verified headless, across three bot-played builds, including the one into the bo
 - Starting at layer 7 (offset 6), the boss drop wrapped the offset to 0, so the
   boss arrives in unison.
 
+**First human playtest (phone, 2026-12-15):** the mid-build drift "sounds definitely
+like tension", so the phase shift does a riser's job. The zone's boss was "rather
+formidable", but the player beat it. This is the first time the audio has been heard
+by anyone; until now every check in this file was headless.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus
