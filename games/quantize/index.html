@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Quantize</title>
-<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track, with straight, swung and triplet grooves, plus 3-, 5- and 7-against-4 polyrhythm zones tuned in just intonation after Harry Partch and Henry Cowell. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as notes in key. Paste a poem or prose and its stress pattern becomes the drum track and its words the targets. Includes a tap-along audio sync for Bluetooth headphones; neon vector tunnel in the genre of synesthetic music shooters.">
+<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track, with straight, swung and triplet grooves, plus 3-, 5- and 7-against-4 polyrhythm zones tuned in just intonation after Harry Partch and Henry Cowell, a metronome boss after Ligeti, and a zone whose builds are phase shifts after Steve Reich. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as notes in key. Paste a poem or prose and its stress pattern becomes the drum track and its words the targets. Includes a tap-along audio sync for Bluetooth headphones; neon vector tunnel in the genre of synesthetic music shooters.">
 <meta name="theme-color" content="#07040f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
@@ -65,7 +65,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
   border:0;color:#f4f0ff;opacity:.7;font-size:20px;min-height:44px}
 #pb[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){#pad{transition:none}}
-@media (max-height:480px){h1{font-size:34px;margin-bottom:4px}#title .col>p:first-of-type{display:none}.pick{max-width:560px;margin-bottom:6px}#pl{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media (max-height:480px){h1{font-size:34px;margin-bottom:4px}#title .col>p:first-of-type{display:none}.pick{max-width:560px;margin-bottom:6px}#pl{grid-template-columns:repeat(8,minmax(0,1fr))}#pz{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -242,7 +242,15 @@ const ZONES = [
     pal: {bg: '#090510', a: '#ffa24c', b: '#ff4f6d', c: '#fbf3ff', d: '#c69bff'},
     chords: chords([[40, 64, OTON], [40 + J(4 / 3), 64 + J(4 / 3), UTON], [40 + J(7 / 8), 64 + J(7 / 8), OTON], [40 + J(3 / 2), 52 + J(3 / 2), OTON]]),
     bells: [[7, 1, .13], [4, 1, .09], [2, 4, .08], [14, 4, .03], [8, 7, .035]],
-    shapes: ['cube', 'hept'], motif: motif(77)}
+    shapes: ['cube', 'hept'], motif: motif(77)},
+  /* Phase: two mallet voices play one 7-note pattern on 16ths. Each build is one phase shift,
+     after Steve Reich's phasing: the right voice plays one extra note across the build, so it
+     drifts ahead and locks back onto the grid at the drop, one step further on. Seven drops
+     (layers 2-7, then the boss) bring it all the way round: the boss arrives in unison. */
+  {name: 'Phase', tag: 'drift', bpm: 126, sides: 8, groove: GROOVES.four, phase: [71, 74, 78, 76, 71, 81, 69],
+    pal: {bg: '#03090a', a: '#9dff6a', b: '#ff6ad5', c: '#f3ffe8', d: '#6ab8ff'},
+    chords: [{b: 35, n: [59, 62, 66]}, {b: 43, n: [59, 62, 67]}, {b: 38, n: [57, 62, 66]}, {b: 45, n: [57, 62, 64]}],
+    shapes: ['octa', 'cube'], motif: motif(13)}
 ];
 const toneSet = ch => ch.t || [ch.n[0], ch.n[1], ch.n[2], ch.n[0] + 12, ch.n[1] + 12, ch.n[2] + 12];
 const stOf = e => e.st || 4; // which pulse stream an entity's shots land on (zones without streams ignore it)
@@ -374,6 +382,22 @@ function pad(t, fs, dur, v) {
   fs.forEach(f => { osc('sawtooth', f, t, dur + .5, l, -det); if (!LOWAUDIO && det) osc('sawtooth', f, t, dur + .5, l, det); });
 }
 function lead(t, f, dur, v) { const l = lpf(2600, 2, eg(t, v, .01, dur, bus.music)); osc('square', f, t, dur, l); osc('sawtooth', f, t, dur, l, zoneDef().ji ? 0 : 7); }
+function mallet(t, f, v, pan) { // a soft marimba-ish voice, panned: left plays the pattern, right phases against it
+  let d = bus.duck;
+  if (hasPan) { d = ac.createStereoPanner(); d.pan.value = pan; d.connect(bus.duck); }
+  osc('sine', f, t, .32, eg(t, v, .002, .28, d));
+  if (!LOWAUDIO) osc('sine', f * 4, t, .06, eg(t, v * .22, .001, .04, d));
+}
+const PLOG = []; // phase-voice notes {t, idx, drift}, for the debug hook
+function phaseRun(t1) {
+  const P = S.phase, Z = zoneDef();
+  if (!P || P.mode !== 'drift' || S.mode === 'dead' || !Z.phase) return;
+  while (P.left > 0 && P.next < t1) {
+    mallet(P.next, mf(Z.phase[P.idx % 7]), .11, .55);
+    PLOG.push({t: P.next, idx: P.idx, drift: 1}); if (PLOG.length > 200) PLOG.shift();
+    P.idx++; P.left--; P.next += P.per;
+  }
+}
 const bell = (t, f, v) => osc('sine', f, t, .5, eg(t, v, .002, .45, bus.duck));
 const lockTick = (t, i) => osc('sine', zoneDef().ji ? mf(74) * (8 + i % 8) / 8 : mf(84 + [0, 2, 4, 7, 9, 12, 14, 16][i % 8]), t, .08, eg(t, .1, .002, .06, bus.sfx));
 const fireFx = t => noise(t, .14, .16, 'bandpass', 900, 2, bus.sfx, 5000);
@@ -408,6 +432,7 @@ function scheduler() {
     if (S.tempoAt && nextTick === S.tempoAt.tick) { tickDur = 60 / S.tempoAt.bpm / TPB; S.tempoAt = null; }
     scheduleTick(nextTick, nextTime);
     metroRun(nextTime + tickDur);
+    phaseRun(nextTime + tickDur);
     nextTime += tickDur; nextTick++;
   }
 }
@@ -431,7 +456,8 @@ function newGame(text) {
   S = {running: true, zi, loop: 0, layer: L, fid: 4, score: 0, shown: 0, kills: 0, progress: 0, need: needFor(Math.min(L, 7)), bossPending: L === 8,
     gate: null, boss: null, dropStep: -1, mode: 'play', bdEnd: -1, introUntil: text ? 0 : 2, flood: 0, ents: [], proj: [], parts: [], rings: [], msgs: [],
     kickT: -9, hurtT: -9, dropT: -9, tempoAt: null, best: S.best || 0,
-    text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0} : null, line: null};
+    text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0} : null, line: null,
+    phase: {k: L === 8 ? 0 : (L - 1) % 7, mode: 'grid'}}; // starting at layer L: already L-1 steps apart
   locks = []; held = false; evq = []; pend = {};
   resetBus();
   nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / Z.bpm / TPB;
@@ -497,12 +523,17 @@ function music(s, t, bar, slot, spb, ch) {
     const d = half ? ((slot === 0 || slot === Math.round(2.5 * spb)) ? .45 : 0) : BASSPAT[id](slot, L);
     if (d) bass(t, mf(ch.b + (id === 'garage' && (slot === 3 || slot === 13) ? 12 : 0)), d, 260 + L * 60);
   }
-  if (L >= 4) {
+  if (Z.phase) {
+    const j = s / (TPB / 4), P = S.phase;
+    mallet(t, mf(Z.phase[j % 7]), .11, -.55);
+    if (P.mode !== 'drift') { mallet(t, mf(Z.phase[(j + P.k) % 7]), .11, .55); PLOG.push({t, idx: j + P.k, drift: 0}); if (PLOG.length > 200) PLOG.shift(); }
+  }
+  if (L >= 4 && !Z.phase) {
     const P = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 2, 3];
     pluck(t, mf(toneSet(ch)[P[slot % 16]] + (L >= 7 && slot % 2 ? 12 : 0)), .055, 900 + L * 420, bus.duck);
   }
   if (L >= 5 && slot === 0) pad(t, ch.n.map(mf), tickDur * TPBAR - .05, LOWAUDIO ? .045 : .03);
-  if (L >= 6) {
+  if (L >= 6 && !Z.phase) {
     const li = spb === 4 ? (slot % 2 ? -1 : slot / 2) : (slot % 3 === 1 ? -1 : Math.floor(slot / 3) * 2 + (slot % 3 === 2 ? 1 : 0));
     const m = li >= 0 ? Z.motif[(bar % 2) * 8 + li] : -1;
     if (m >= 0) lead(t, mf(toneSet(ch)[m] + 12), sixteenth() * 1.8, L >= 8 ? .075 : .055);
@@ -589,6 +620,10 @@ function textDrum(y, s, t) {
 
 function drop(s, t) {
   S.dropStep = -1; S.layer++;
+  if (S.phase && S.phase.mode === 'drift') { // locked back onto the grid, one step further ahead
+    const k = (S.phase.k + 1) % 7; S.phase = {k, mode: 'grid'};
+    at(t + .9, () => msg(k ? 'Step ' + k + ' of 7' : 'Unison', k ? 'Same pattern, one more 16th apart' : 'All the way round'));
+  }
   bus.hp.frequency.cancelScheduledValues(t); bus.hp.frequency.setValueAtTime(20, t);
   crash(t, .3);
   const L = S.layer;
@@ -597,15 +632,23 @@ function drop(s, t) {
   if (L === 8) spawnBoss(s, t);
 }
 function startBuild(s, t) {
-  const nb = Math.floor(s / TPBAR) + 1, target = nb + 1 + ((nb + 1) % 2);
+  const Z = zoneDef(), nb = Math.floor(s / TPBAR) + 1, target = Z.phase ? nb + 3 + ((nb + 3) % 2) : nb + 1 + ((nb + 1) % 2);
   S.dropStep = target * TPBAR;
   const t1 = tickTime(S.dropStep);
+  if (Z.phase) { // the build is the phase shift: from the next 16th, the right voice fits N+1 notes into N 16ths
+    const T16 = TPB / 4, s1 = s - s % T16 + T16, N = (S.dropStep - s1) / T16, k = S.phase.k;
+    S.phase = {k, mode: 'drift', next: tickTime(s1), per: T16 * tickDur * N / (N + 1), idx: s1 / T16 + k, left: N + 1, t0: tickTime(s1), tDrop: t1};
+    bus.hp.frequency.setValueAtTime(20, t); bus.hp.frequency.exponentialRampToValueAtTime(260, t1 - .01);
+    at(t, () => msg('Phasing', 'One voice pulls ahead'));
+    return;
+  }
   riser(t, t1);
   bus.hp.frequency.setValueAtTime(20, t); bus.hp.frequency.exponentialRampToValueAtTime(700, t1 - .01);
   at(t, () => msg('Build', ''));
 }
 function startZone(s, t) {
   S.mode = 'play'; S.layer = 1; S.progress = 0; S.need = needFor(1); S.introUntil = S.text ? 0 : Math.floor(s / TPBAR) + 2; S.gate = null; S.line = null;
+  S.phase = {k: 0, mode: 'grid'};
   const Z = zoneDef(), n = S.zi + 1;
   at(t, () => msg('Zone ' + n, Z.name + ' · ' + Z.groove.label + (S.loop ? ' · +' + S.loop : '')));
   if (Z.groove.streams) polyHint(s + TPBAR);
@@ -1348,6 +1391,15 @@ function hud(now, kf, pulse) {
   g.lineWidth = 2; g.beginPath(); g.arc(ex, ey, r + 8, -Math.PI / 2, -Math.PI / 2 + TAU * S.flood / FMAX);
   g.strokeStyle = S.flood >= FMAX ? P.b : 'rgba(255,255,255,.35)'; g.stroke();
   g.beginPath(); g.moveTo(ex, ey - 7); g.lineTo(ex + 6, ey); g.lineTo(ex, ey + 7); g.lineTo(ex - 6, ey); g.closePath(); g.fillStyle = P.c; g.fill();
+  if (zoneDef().phase && S.phase) { // phase dial: left voice at the top, right voice at its offset (sevenths of a turn)
+    const PH = S.phase, cx = ex + r + 40, rr = 12;
+    let off = PH.k; if (PH.mode === 'drift') off += Math.max(0, Math.min(1, (now - PH.t0) / (PH.tDrop - PH.t0)));
+    g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.arc(cx, ey, rr, 0, TAU); g.stroke();
+    for (let i = 0; i < 7; i++) { const a = i / 7 * TAU - Math.PI / 2; g.beginPath(); g.moveTo(cx + Math.cos(a) * (rr - 3), ey + Math.sin(a) * (rr - 3)); g.lineTo(cx + Math.cos(a) * rr, ey + Math.sin(a) * rr); g.stroke(); }
+    const ab = off / 7 * TAU - Math.PI / 2;
+    g.fillStyle = P.a; g.beginPath(); g.arc(cx, ey - rr, 3.5, 0, TAU); g.fill();
+    g.fillStyle = P.d; g.beginPath(); g.arc(cx + Math.cos(ab) * rr, ey + Math.sin(ab) * rr, 3.5, 0, TAU); g.fill();
+  }
   if (pulse) { // the square counts 4, the n-gon counts n
     const d = r + 40, a = 9 * (1 + .45 * pulse[0]), c = 10 * (1 + .45 * pulse[1]), n = pulse[2];
     g.lineWidth = 2;
@@ -1374,7 +1426,7 @@ function hud(now, kf, pulse) {
 
 resize();
 requestAnimationFrame(frame);
-window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }, get CAL() { return CAL; }, get dbg() { return {pend, nextTick, G: groove(), cal, HLOG}; }};
+window.__q = {get S() { return S; }, get ac() { return ac; }, get locks() { return locks; }, get tier() { return tier; }, get CAL() { return CAL; }, get dbg() { return {pend, nextTick, G: groove(), cal, HLOG, PLOG, tickDur}; }};
 }
 </script>
 </body>

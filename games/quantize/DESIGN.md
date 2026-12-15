@@ -136,6 +136,7 @@ player's locks and hits:
 | 4 Ratio, 120 BPM | 3 against 4 | 0, ¼, ⅓, ½, ⅔, ¾ | two grids at once, see §5g |
 | 5 Pentad, 112 BPM | 5 against 4 | 16ths ∪ quintuplets | see §5h |
 | 6 Heptad, 104 BPM | 7 against 4 | 16ths ∪ septuplets | see §5h |
+| 7 Phase, 126 BPM | straight 16ths | 0, ¼, ½, ¾ | the builds phase, see §5j |
 
 (Positions are fractions of a beat. Since §5h the clock has 840 ticks per beat, so
 the straight 16ths are ticks 0, 210, 420, 630.)
@@ -370,6 +371,39 @@ metronome's own click, to within 3.6×10⁻¹⁵ of a period. The stages
 and the run looped to zone 1. A bot clears the field in 4.3 s, which no thumb can.
 A human needs at least six full sweeps for the 48 metronome hits.
 
+### 5j. Zone 7, Phase: the build is a phase shift
+
+Steve Reich's phasing (*Piano Phase*, 1967) has two players on one pattern. One
+speeds up very slightly until it's a note ahead, then holds that new alignment.
+Here that process replaces the riser.
+
+- **Two mallet voices.** They play one original 7-note pattern (B minor pentatonic)
+  on 16ths, panned left and right. The arpeggio and lead are left out, so the two
+  voices are the melody.
+- **Each build is one phase shift.** It lasts 3–5 bars. The right voice is now an
+  audio-time stream, like the metronomes (§5i), that fits N+1 notes into N 16ths.
+  It drifts ahead at a constant rate. Halfway through it sits half a 16th ahead,
+  where the composite blurs into a 32nd-note gallop. At the drop it lands exactly on
+  the grid, one note further on. Then it's back on the tick grid at the new offset:
+  same rhythm, a new composite melody (Reich's plateaus).
+- **Seven drops bring it round.** A pattern of 7 notes and 7 drops (into layers 2–7
+  and the boss) means the boss arrives in unison. The voices are realigned for the
+  fight.
+- **Phase dial.** A dot for each voice sits on a circle of sevenths beside the fire
+  button. During a build the right voice's dot slides one seventh.
+- The build keeps the high-pass sweep, gentler here (to 260 Hz rather than 700),
+  and drops the noise riser: the phasing is the tension.
+- Starting from the level select at layer *n* puts the voices *n*−1 steps apart.
+
+Verified headless, across three bot-played builds, including the one into the boss:
+- The drifting voice played N+1 notes in N 16ths, evenly spaced to 3×10⁻¹⁵ s.
+- Its lead over the left voice rose monotonically from k to k+1 16ths
+  (0.000 → 0.491 → 0.981, then to 1 at the drop).
+- Its last note plus one period landed on the drop tick to within 5×10⁻¹⁴ s.
+- The grid voice resumed on the next pattern note.
+- Starting at layer 7 (offset 6), the boss drop wrapped the offset to 0, so the
+  boss arrives in unison.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus
@@ -391,11 +425,7 @@ Ideas, ranked by how well they fit a game whose core trick is quantizing the
 player's input.
 
 1. **Metronomes running down.** Built as Heptad's boss: see §5i.
-2. **Phasing as the build.** In Reich's *Piano Phase* (1967), two players play one
-   pattern, and one creeps ahead until they realign. Two identical streams, one a
-   hair faster, drift apart during the build, and the drop is the bar where they
-   line up again. The build/drop shape would come out of the arithmetic. The
-   metronome boss's audio-time streams can carry it.
+2. **Phasing as the build.** Built as zone 7, Phase: see §5j.
 3. **Speech as the only clock.** Text levels currently snap each syllable to the
    groove. At 840 ticks per beat a tick is 0.6 ms at 120 BPM, so a "no grid" text
    level could land shots on the predicted syllable onsets themselves. This is
