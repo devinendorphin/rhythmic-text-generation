@@ -13,7 +13,7 @@ out-of-vocabulary words), and a JSON-emitting CLI.
 
 ```bash
 pip install -e ".[dev]"   # installs cmudict + pytest
-python -m pytest tests/   # 49 tests: tool sanity, log ingest, coverage confound, game prosody (parity + durations)
+python -m pytest tests/   # 53 tests: tool sanity, log ingest, coverage confound, game prosody (parity + durations)
 ```
 
 ## The ten tools
