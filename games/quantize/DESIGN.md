@@ -484,9 +484,16 @@ new layer lands.
   coverage, density and guessed words. Stages under 80% show in warning pink. In
   play, the HUD names the gate beside the coverage, and each drop announces the
   new gate and its coverage.
-- **The preset** ("Cobralingus run") is Tyger through a model `DECAY` (from the
+- **Two presets.** "Tyger, decayed" is Tyger through a model `DECAY` (from the
   cobralingus gate-rhythm experiment) and then four signal gates: `LOW-PASS`,
-  `PHASE: 1`, `GATE: 5/8`, `DELAY: 2`.
+  `PHASE: 1`, `GATE: 5/8`, `DELAY: 2`. "Jabberwocky, controlled" is five model
+  gates chained: `CONTROL`, `ENHANCE`, `DECAY`, `GHOST EDIT`, `PURIFY`. It runs the
+  coverage problem backwards: the inlet is 52% guessed, and CONTROL takes it to 100%
+  by translating it, using Humpty Dumpty's own glosses from *Through the
+  Looking-Glass* ("It was late afternoon, and the lithe, slimy badgers / Turned and
+  dug in the grass around the sundial"). Layer 1 is the guesser's beat, and every
+  layer after it is the dictionary's. The boss plays PURIFY's outlet: "Everything thin
+  in me grieved. / Everything lost in me howled."
 
 **What the preset showed.** Model DECAY took Tyger from 100% to 82% coverage
 ("burnng", "ey", "symmet", "ry"). LOW-PASS, which keeps only stressed words,
