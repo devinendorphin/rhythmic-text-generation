@@ -406,7 +406,9 @@ Verified headless, across three bot-played builds, including the one into the bo
 
 **First human playtest (phone, 2026-12-15):** the mid-build drift "sounds definitely
 like tension", so the phase shift does a riser's job. The zone's boss was "rather
-formidable", but the player beat it. This is the first time the audio has been heard
+formidable", but the player beat it. That was the standard boss: a ring of satellites
+orbiting a shielded core, in two rounds. To the player the ring looked like the shooter;
+in the code every shot comes from the core at its centre. This is the first time the audio has been heard
 by anyone; until now every check in this file was headless.
 
 ## 6. Known limits
