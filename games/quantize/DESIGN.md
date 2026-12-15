@@ -484,7 +484,7 @@ new layer lands.
   coverage, density and guessed words. Stages under 80% show in warning pink. In
   play, the HUD names the gate beside the coverage, and each drop announces the
   new gate and its coverage.
-- **Two presets.** "Tyger, decayed" is Tyger through a model `DECAY` (from the
+- **Three presets.** "Tyger, decayed" is Tyger through a model `DECAY` (from the
   cobralingus gate-rhythm experiment) and then four signal gates: `LOW-PASS`,
   `PHASE: 1`, `GATE: 5/8`, `DELAY: 2`. "Jabberwocky, controlled" is five model
   gates chained: `CONTROL`, `ENHANCE`, `DECAY`, `GHOST EDIT`, `PURIFY`. It runs the
@@ -494,6 +494,12 @@ new layer lands.
   dug in the grass around the sundial"). Layer 1 is the guesser's beat, and every
   layer after it is the dictionary's. The boss plays PURIFY's outlet: "Everything thin
   in me grieved. / Everything lost in me howled."
+  "Kubla, improvised" (added later) is the first run made the way Noon describes
+  working, one gate chosen after reading the last: Coleridge through `RELEASE
+  VIRUS`, `PURIFY`, `GATE: 5/8`, `SAMPLE` (from Coleridge's own preface, the
+  person from Porlock) and `GHOST EDIT`. The three model gates were run by hand in
+  the session, not by API, and the export says so. The boss plays the ghost: "down
+  to a sea you could spell with one letter."
 
 **What the preset showed.** Model DECAY took Tyger from 100% to 82% coverage
 ("burnng", "ey", "symmet", "ry"). LOW-PASS, which keeps only stressed words,
