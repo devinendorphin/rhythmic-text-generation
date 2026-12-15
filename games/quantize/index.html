@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Quantize</title>
-<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track, with straight, swung and triplet grooves, plus 3-, 5- and 7-against-4 polyrhythm zones tuned in just intonation after Harry Partch and Henry Cowell, a metronome boss after Ligeti, and a zone whose builds are phase shifts after Steve Reich. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as notes in key. Paste a poem or prose and its stress pattern becomes the drum track and its words the targets. Includes a tap-along audio sync for Bluetooth headphones; neon vector tunnel in the genre of synesthetic music shooters.">
+<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones in which every shot lands on the beat of a live-generated electronic track, with straight, swung and triplet grooves, plus 3-, 5- and 7-against-4 polyrhythm zones tuned in just intonation after Harry Partch and Henry Cowell, a metronome boss after Ligeti, a zone whose builds are phase shifts after Steve Reich, and a speech clock for text levels with no grid at all. Drag a thumb across wireframe shapes to lock up to eight, lift to fire, and the hits play as notes in key. Paste a poem or prose and its stress pattern becomes the drum track and its words the targets. Includes a tap-along audio sync for Bluetooth headphones; neon vector tunnel in the genre of synesthetic music shooters.">
 <meta name="theme-color" content="#07040f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
@@ -38,6 +38,7 @@ button.ghost{background:transparent;color:#35e8ff;padding:8px 16px;font-size:15p
 .pick .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
 #pl{grid-template-columns:repeat(4,minmax(0,1fr))}
 #pz{grid-template-columns:repeat(3,minmax(0,1fr))}
+#pclk{grid-template-columns:repeat(2,minmax(0,1fr))}
 button.seg{background:transparent;color:#d9d2f2;border-color:#4a3f6e;padding:6px 4px;font-size:14px;min-height:44px;line-height:1.15}
 button.seg small{display:block;font-size:13px;font-weight:500;color:#a59cc6}
 button.seg[aria-pressed=true]{border-color:#35e8ff;color:#35e8ff;background:rgba(53,232,255,.14)}
@@ -105,6 +106,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
     <button class="chip" data-p="noise">Consonant noise</button>
   </div>
   <p class="small" id="tpick"></p>
+  <div class="pick" style="max-width:none"><span class="plab">Clock</span><div class="row" id="pclk" role="group" aria-label="Clock"></div></div>
   <textarea id="ta" rows="6" placeholder="Paste a poem, lyrics or a paragraph"></textarea>
   <div id="cov" class="small"></div>
   <button id="tplay" disabled>Play this text</button>
@@ -457,7 +459,8 @@ function newGame(text) {
     gate: null, boss: null, dropStep: -1, mode: 'play', bdEnd: -1, introUntil: text ? 0 : 2, flood: 0, ents: [], proj: [], parts: [], rings: [], msgs: [],
     kickT: -9, hurtT: -9, dropT: -9, tempoAt: null, best: S.best || 0,
     text: text ? {lines: text.lines, cov: text.cov, meanSyl: text.meanSyl, li: 0} : null, line: null,
-    phase: {k: L === 8 ? 0 : (L - 1) % 7, mode: 'grid'}}; // starting at layer L: already L-1 steps apart
+    phase: {k: L === 8 ? 0 : (L - 1) % 7, mode: 'grid'}, // starting at layer L: already L-1 steps apart
+    speech: !!(text && SPEECH)}; // speech clock: no grid; the text's predicted syllable onsets are the only slots
   locks = []; held = false; evq = []; pend = {};
   resetBus();
   nextTick = 0; nextTime = ac.currentTime + .15; tickDur = 60 / Z.bpm / TPB;
@@ -470,6 +473,11 @@ function scheduleTick(s, t) {
   const pa = pend[s];
   if (pa) { delete pend[s]; pa.forEach(f => f(t)); }
   if (S.mode === 'dead') return;
+  if (S.speech && S.mode !== 'breakdown') {
+    if (!S.line || s >= S.line.end) nextLine(s, t);
+    const y = S.line.map[s];
+    if (y) { textDrum(y, s, t); speechMusic(y, s, t); }
+  }
   const G = groove(), tb = s % TPB, k = G.idx[tb];
   if (k < 0) return;
   const spb = G.ticks.length, bar = Math.floor(s / TPBAR), beat = Math.floor((s % TPBAR) / TPB), slot = beat * spb + k, ch = chordAt(s);
@@ -482,9 +490,12 @@ function scheduleTick(s, t) {
     if (s !== S.bdEnd) { if (slot % spb === 0) at(t, () => { S.kickT = t; }); return; }
     startZone(s, t);
   }
-  if (S.text && slot === 0 && (!S.line || s >= S.line.end)) nextLine(s, t);
-  if (S.line && S.line.map[s]) textDrum(S.line.map[s], s, t);
-  music(s, t, bar, slot, spb, ch);
+  if (S.text && !S.speech && slot === 0 && (!S.line || s >= S.line.end)) nextLine(s, t);
+  if (!S.speech && S.line && S.line.map[s]) textDrum(S.line.map[s], s, t);
+  if (S.speech) { // only the bar survives, as a container for chords, drops and gates
+    const L = effLayer();
+    if (slot === 0 && L >= 2) pad(t, ch.n.map(mf), tickDur * TPBAR - .05, LOWAUDIO ? .04 : .026);
+  } else music(s, t, bar, slot, spb, ch);
   if (S.mode !== 'play') return;
   if (slot === 0) spawnLogic(s, t, bar);
   if (tb === 0) { enemyFire(s, t, ch); if (S.boss) bossFire(s, t, ch, beat); }
@@ -584,31 +595,64 @@ function snapSlot(tk, G) {
   [-TPB, 0, TPB].forEach(o => G.ticks.forEach(gt => { const c = b + o + gt, d = Math.abs(c - tk); if (c >= 0 && d < bd) { bd = d; best = c; } }));
   return best;
 }
-function nextLine(s, t) {
-  const T = S.text, G = groove();
-  if (T.li > 0 && T.li % T.lines.length === 0) at(t, () => msg('From the top', ''));
-  const Ln = T.lines[T.li % T.lines.length]; T.li++;
-  const tm = Ln.timing, tpm = TPB / 2 / T.meanSyl, o0 = tm.syls.length ? tm.syls[0].onset : 0, syls = [], map = {};
+function lineTiming(Ln, s) {
+  const T = S.text, G = groove(), sp = S.speech, tm = Ln.timing, o0 = tm.syls.length ? tm.syls[0].onset : 0, syls = [], map = {};
+  // groove clock: the mean syllable becomes an 8th note, then each onset snaps to the grid.
+  // speech clock: 1 ms of predicted speech is 1 ms of play, unsnapped (840 ticks a beat = 0.6 ms at 120 BPM).
+  const tpm = sp ? 1 / (tickDur * 1000) : TPB / 2 / T.meanSyl;
   let prev = -1;
-  tm.syls.forEach(y => {
+  tm.syls.forEach((y, k) => {
     const w = Ln.words[y.wi];
-    let tk = snapSlot(Math.round((y.onset - o0) * tpm), G);
-    if (tk <= prev) { tk = prev + 1; while (G.idx[tk % TPB] < 0) tk++; } // collision: next free slot
+    let tk = sp ? Math.round((y.onset - o0) * tpm) : snapSlot(Math.round((y.onset - o0) * tpm), G);
+    if (tk <= prev) { tk = prev + 1; if (!sp) while (G.idx[tk % TPB] < 0) tk++; } // collision: next free slot
     prev = tk;
-    const z = {wi: y.wi, j: y.j, d: w.d[y.j], m: w.m[y.j], tick: s + tk, len: y.dur * tpm * tickDur};
+    const z = {wi: y.wi, j: y.j, k, d: w.d[y.j], m: w.m[y.j], tick: s + tk, len: y.dur * tpm * tickDur};
     syls.push(z); map[s + tk] = z;
   });
-  const bars = Math.max(1, Math.ceil(Math.max(prev + 1, Math.round((tm.total - o0) * tpm)) / TPBAR));
-  S.line = {start: s, end: s + bars * TPBAR, syls, map, words: Ln.words, ents: []};
+  const span = Math.max(prev + 1, Math.round((tm.total - o0) * tpm));
+  return {syls, map, end: s + (sp ? span : Math.max(1, Math.ceil(span / TPBAR)) * TPBAR)};
+}
+function nextLine(s, t) {
+  const T = S.text;
+  if (T.li > 0 && T.li % T.lines.length === 0) at(t, () => msg('From the top', ''));
+  const Ln = T.lines[T.li % T.lines.length]; T.li++;
+  const lt = lineTiming(Ln, s);
+  S.line = {start: s, end: lt.end, syls: lt.syls, map: lt.map, words: Ln.words, ents: []};
+  // the speech clock needs the next line's onsets now: a volley released near a line's end lands in the next line
+  if (S.speech) S.line.ahead = lineTiming(T.lines[T.li % T.lines.length], lt.end);
   if (S.mode !== 'play' || S.boss) return;
-  const n = Ln.words.length, per = W < H ? 3 : 5, rows = Math.ceil(n / per), b0 = s / TPB, life = bars * 4 + 3;
+  // speech-clock lines run back to back, so alternate lines sit at two depths and don't stack on each other
+  const alt = S.speech && T.li % 2 === 0, dz = alt ? 24 : 0, dy = alt ? -.15 : 0;
+  if (S.speech) { // two-line window: the current and previous lines' words stay until shot; older ones clear
+    S.wordLines = S.wordLines || [];
+    while (S.wordLines.length >= 2) S.wordLines.shift().forEach(e => { if (e && !e.dead) e.gone = s; });
+  }
+  const n = Ln.words.length, per = W < H ? 3 : 5, rows = Math.ceil(n / per), b0 = s / TPB, life = S.speech ? 1e6 : Math.ceil((lt.end - s) / TPB) + 3;
   Ln.words.forEach((w, i) => {
     const row = Math.floor(i / per), inRow = Math.min(per, n - row * per), col = i - row * per;
     const nx = inRow > 1 ? -.72 + 1.44 * col / (inRow - 1) : 0, ny = .55 - row * (rows > 3 ? .24 : .3);
     S.line.ents[i] = ent('drone', {hp: Math.max(1, Math.min(4, w.d.length)), mesh: SYLMESH[Math.min(4, w.d.length)], size: 1.5 + .35 * Math.min(4, w.d.length),
-      col: w.oov ? 'w' : 'a', b0, t0: t, word: w, shooter: S.layer >= 2, gone: s + (life + 3) * TPB,
-      keys: lifeWrap(k => [(nx + (k % 2 ? .04 : -.04)) * SPX(), ny * SPY(), 50 + row * 4], life)});
+      col: w.oov ? 'w' : 'a', b0, t0: t, word: w, shooter: S.layer >= 2, gone: S.speech ? 0 : s + (life + 3) * TPB,
+      keys: lifeWrap(k => [(nx + (k % 2 ? .04 : -.04)) * SPX(), (ny + dy) * SPY(), 50 + row * 4 + dz], life)});
   });
+  if (S.speech) S.wordLines.push(S.line.ents);
+}
+/* speech clock: nothing counts beats. Every layer adds a part that plays on syllables. */
+function speechMusic(y, s, t) {
+  const L = effLayer(), ch = chordAt(s), tones = toneSet(ch), build = S.dropStep > s;
+  if (L >= 2 && y.m === 1) bass(t, mf(ch.b), Math.min(.45, Math.max(.12, y.len)), 260 + L * 60);
+  if (L >= 3) hat(t, y.m ? .07 : .04, false);
+  if (L >= 4) pluck(t, mf(tones[y.k % 6] + 12), .05, 900 + L * 420, bus.duck);
+  if (L >= 6 && y.d === 1) lead(t, mf(tones[3 + y.k % 3] + 12), Math.min(.5, Math.max(.15, y.len)), .05);
+  if (L >= 7 && y.k === 0) crash(t, .1);
+  if (build) snare(t, .06 + .3 * (1 - (S.dropStep - s) / Math.max(1, S.dropStep - S.buildFrom)));
+}
+function speechSyl(h) { // the first syllable strictly after tick h, in this line or the next
+  const L = S.line;
+  if (!L) return null;
+  for (const y of L.syls) if (y.tick > h) return y;
+  if (L.ahead) for (const y of L.ahead.syls) if (y.tick > h) return y;
+  return null;
 }
 function textDrum(y, s, t) {
   const root = chordAt(s).b;
@@ -633,9 +677,9 @@ function drop(s, t) {
 }
 function startBuild(s, t) {
   const Z = zoneDef(), nb = Math.floor(s / TPBAR) + 1, target = Z.phase ? nb + 3 + ((nb + 3) % 2) : nb + 1 + ((nb + 1) % 2);
-  S.dropStep = target * TPBAR;
+  S.dropStep = target * TPBAR; S.buildFrom = s;
   const t1 = tickTime(S.dropStep);
-  if (Z.phase) { // the build is the phase shift: from the next 16th, the right voice fits N+1 notes into N 16ths
+  if (Z.phase && !S.speech) { // the build is the phase shift: from the next 16th, the right voice fits N+1 notes into N 16ths
     const T16 = TPB / 4, s1 = s - s % T16 + T16, N = (S.dropStep - s1) / T16, k = S.phase.k;
     S.phase = {k, mode: 'drift', next: tickTime(s1), per: T16 * tickDur * N / (N + 1), idx: s1 / T16 + k, left: N + 1, t0: tickTime(s1), tDrop: t1};
     bus.hp.frequency.setValueAtTime(20, t); bus.hp.frequency.exponentialRampToValueAtTime(260, t1 - .01);
@@ -843,8 +887,15 @@ function epos(e, b) {
 }
 
 /* ---------- hits and kills (decided on the audio clock) ---------- */
-function hit(e, i, n, s, t) {
+function hit(e, i, n, s, t, sy) {
   const tones = toneSet(chordAt(s));
+  if (sy) { // speech clock: the volley sings the stress of the syllables it lands on
+    hitFx(t, mf(tones[(sy.m ? 3 : 0) + (i % 3)] + 12), e.sx, sy.m ? 1.1 : .6);
+    if (e.dead) return;
+    e.hp--; e.locks--;
+    if (e.hp <= 0) { e.dead = true; kill(e, s, t, n); } else at(t, () => burst(e, 5));
+    return;
+  }
   if (e.per) { // a metronome sings its tempo ratio as an interval (octave-reduced), climbing its own harmonics
     let r = e.ratio; while (r < 1) r *= 2; while (r >= 2) r /= 2;
     hitFx(t, mf(chordAt(s).b + 24) * r * (4 + i % 8) / 4, e.sx, 1);
@@ -918,7 +969,7 @@ function release(now) {
   held = false;
   if (!S.running || S.mode === 'dead') { locks = []; return; }
   if (!locks.length) { pendAt(slotFrom(nextTick), tickFx); return; }
-  const s0 = slotFrom(nextTick), n = locks.length, EX = CX, EY = H - SAFE_B - 70;
+  const s0 = S.speech ? nextTick : slotFrom(nextTick), n = locks.length, EX = CX, EY = H - SAFE_B - 70;
   pendAt(s0, fireFx);
   let hs = s0;
   const ST = groove().streams, nx = {}, cnt = {};
@@ -930,6 +981,13 @@ function release(now) {
       h = Math.max(nextTick, nextTick + Math.floor((c - nextTime) / tickDur)); hs = Math.max(hs, h);
       S.proj.push({e, t0: now, t1: c, ox: EX, oy: EY, c: (Math.random() - .5) * 260});
       pendAt(h, () => { HLOG.push({s: h, st: 'm', i: k, ph: (c - e.ph0) / e.per}); if (HLOG.length > 64) HLOG.shift(); hit(e, k, n, h, c); });
+      return;
+    }
+    if (S.speech) { // the next syllable of the text, wherever it falls
+      const y = speechSyl(hs);
+      h = y ? y.tick : slotAfter(hs); hs = h;
+      S.proj.push({e, t0: now, t1: tickTime(h), ox: EX, oy: EY, c: (Math.random() - .5) * 260});
+      pendAt(h, t => { HLOG.push({s: h, st: 'speech', i, syl: !!y}); if (HLOG.length > 64) HLOG.shift(); hit(e, i, n, h, t, y); });
       return;
     }
     if (ST) { // each shape's hits run on its own stream: cubes on 16ths, pyramids on triplets
@@ -1004,6 +1062,20 @@ function renderPick() {
   }
   $('tpick').textContent = 'Starts in ' + pickLabel() + '. Change it on the title screen.';
 }
+/* text clock: 'groove' snaps syllables to the zone's grid; 'speech' keeps their predicted timing */
+let SPEECH = false;
+try { SPEECH = localStorage.getItem('quantize.clock') === 'speech'; } catch (e) {}
+function renderClock() {
+  const pc = $('pclk'); pc.textContent = '';
+  [[false, 'Groove', 'snapped to the zone grid'], [true, 'Speech', 'no grid: the words keep time']].forEach(([v, a, b]) => {
+    const bt = document.createElement('button'); bt.className = 'seg'; bt.type = 'button';
+    bt.setAttribute('aria-pressed', String(SPEECH === v)); bt.appendChild(document.createTextNode(a));
+    const sm = document.createElement('small'); sm.textContent = b; bt.appendChild(sm);
+    bt.onclick = () => { SPEECH = v; try { localStorage.setItem('quantize.clock', v ? 'speech' : 'groove'); } catch (e) {} renderClock(); };
+    pc.appendChild(bt);
+  });
+}
+renderClock();
 function savePick() { try { localStorage.setItem('quantize.pick', JSON.stringify(PICK)); } catch (e) {} renderPick(); }
 renderPick();
 function titleInfo() {
@@ -1363,7 +1435,7 @@ function hud(now, kf, pulse) {
   S.shown += (S.score - S.shown) * .2; if (Math.abs(S.score - S.shown) < 1) S.shown = S.score;
   g.textBaseline = 'middle'; g.fillStyle = P.c; g.textAlign = 'left';
   g.font = FONT(700, 17); g.fillText(Math.round(S.shown).toLocaleString(), 16, top + 4);
-  if (S.text) { g.font = FONT(500, 13); g.fillStyle = S.text.cov < .8 ? P.b : P.a; g.fillText('coverage ' + Math.round(S.text.cov * 100) + '%', 16, top + 24); g.fillStyle = P.c; }
+  if (S.text) { g.font = FONT(500, 13); g.fillStyle = S.text.cov < .8 ? P.b : P.a; g.fillText('coverage ' + Math.round(S.text.cov * 100) + '%' + (S.speech ? ' · speech clock' : ''), 16, top + 24); g.fillStyle = P.c; }
   g.font = FONT(500, 14); g.textAlign = 'right';
   g.fillText('Zone ' + (S.zi + 1) + ' · ' + (S.mode === 'breakdown' ? 'Clear' : S.layer === 8 ? 'Boss' : 'Layer ' + S.layer), W - 56, top + 4);
   if (S.layer < 8 && S.mode === 'play') {

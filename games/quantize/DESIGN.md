@@ -414,6 +414,52 @@ Verified headless, across three bot-played builds, including the one into the bo
 like tension", so the phase shift does a riser's job. This is the first time the audio
 has been heard by anyone; until now every check in this file was headless.
 
+### 5k. Speech clock: text levels with no grid
+
+The text screen now has a **Clock** choice. *Groove* is the §5d behaviour: the mean
+syllable becomes an 8th note, each onset snaps to the zone's grid, and lines pad to
+whole bars. *Speech* removes all of that. This is Partch's *Barstow* idea: the voice
+sets the rhythm and the music follows.
+
+- **Timing.** One millisecond of predicted speech (Klatt, §5d) is one millisecond of
+  play. Onsets are not snapped: at 840 ticks a beat a tick is about 0.6 ms. A line
+  starts when the previous one ends, with no padding to the bar: its predicted length,
+  including the 200 ms pause.
+- **Shots.** Every shot lands on the *next syllable of the text*, in this line or the
+  next. The next line's onsets are worked out a line ahead for this. An 8-lock volley
+  "says" eight syllables, and its pitches follow their stress: stressed high and
+  loud, unstressed low and soft.
+- **Music.** Nothing counts beats. Toms and rims mark the stresses as before, and
+  each layer adds a part that plays *on syllables*:
+
+  | layer | adds |
+  |---|---|
+  | 2 | bass on stressed syllables, a quiet pad per bar |
+  | 3 | hats on every syllable |
+  | 4 | an arpeggio that steps on each syllable |
+  | 6 | a lead on primary stresses |
+  | 7 | a crash at each line start |
+
+  During a build, snares ride the syllables and swell toward the drop.
+- **Bars are still there,** but only as an unheard container for chord changes, gate
+  timing and drops. Enemy shots still arrive in 4 beats of the zone tempo. Metronome
+  shots (§5i) keep the metronomes' own clocks, and Phase's drift (§5j) is off on this
+  clock.
+- **Two-line window.** Lines go by every second or two, so a line's words stay until
+  shot, but only the current and previous lines are on screen. The two alternate
+  between two depths. Without this, the first test frame stacked three lines' labels
+  on top of each other.
+
+Verified headless (Tyger, zone 1):
+- Every syllable sat within 0.25 ms of its predicted onset, and 6 of the 7 in line 1
+  fell off the grid.
+- The first line lasts exactly its predicted 1,825 ms (0.94 bars). The groove clock
+  pads it to 2 bars.
+- All 64 bot hits landed on a syllable, and builds and drops ran through layer 6.
+- With the two-line window, at most 2 lines and 12 words were on screen, and the
+  worst frame had 6 overlapping label pairs, down from 12.
+- The groove clock still places Tyger at 0, ½, 1, 1½, 2, 2¼, 2¾ beats.
+
 ## 6. Known limits
 
 - Input-to-sound delay is still up to one grid slot plus ~120 ms lookahead plus
@@ -436,11 +482,7 @@ player's input.
 
 1. **Metronomes running down.** Built as Heptad's boss: see §5i.
 2. **Phasing as the build.** Built as zone 7, Phase: see §5j.
-3. **Speech as the only clock.** Text levels currently snap each syllable to the
-   groove. At 840 ticks per beat a tick is 0.6 ms at 120 BPM, so a "no grid" text
-   level could land shots on the predicted syllable onsets themselves. This is
-   Partch's *Barstow* (1941) idea, with the voice setting the rhythm. This is the
-   cheapest of the seven: one new groove whose slots come from the current line.
+3. **Speech as the only clock.** Built as the text screen's Speech clock: see §5k.
 4. **Metric modulation as the drop.** Elliott Carter's technique: a subdivision of
    the old tempo becomes the new beat. In Ratio, the drop could turn the triplets
    into the new quarter notes, so the tempo jumps by 4/3 to a pulse the player is
