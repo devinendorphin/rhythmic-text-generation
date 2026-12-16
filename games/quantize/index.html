@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Quantize</title>
-<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones: every shot lands on the beat of a live-generated electronic track, across swung, triplet, polyrhythm and phasing zones. Drag across wireframe shapes to lock up to eight, lift to fire, and hits play as notes in key. Paste a poem and its stress pattern becomes the drums and its words the targets, or load a Cobralingus run so each new layer plays the text after the next filter gate. Neon vector tunnel, in the genre of synesthetic music shooters.">
+<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones: every shot lands on the beat of a live-generated electronic track, across swung, triplet, polyrhythm and phasing zones. Drag across wireframe shapes to lock up to eight, lift to fire, and hits play as notes in key. Paste a poem and its stress pattern becomes the drums and its words the targets, or load a Cobralingus run so each new layer plays the text after the next filter gate, or have Claude retell the text from inside any thing you name. Neon vector tunnel, in the genre of synesthetic music shooters.">
 <meta name="theme-color" content="#07040f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
@@ -53,6 +53,12 @@ textarea:focus{outline:none;border-color:#35e8ff}
 #cov b{color:#fff27a;font-weight:700}
 #cov .warn{color:#ff3fb4}
 .stages{margin:8px 0 0;line-height:1.5}
+#inh{width:100%;text-align:left;margin:4px 0 10px}
+#inh .row{flex-wrap:nowrap;gap:8px;align-items:stretch}
+#inhw{flex:1 1 auto;min-width:0;font:16px 'Chakra Petch',system-ui,sans-serif;color:#f4f0ff;background:rgba(0,0,0,.5);border:2px solid #4a3f6e;
+  border-radius:4px;padding:8px 10px;min-height:44px;-webkit-user-select:text;user-select:text;touch-action:auto}
+#inhw:focus{outline:none;border-color:#35e8ff}
+#inhgo{flex:none;min-height:44px}
 .strip{width:100%;margin:10px 0 2px}
 .srow{display:flex;gap:3px;margin:8px 0 0}
 .sw{flex-basis:0;min-width:0;display:flex;flex-direction:column}
@@ -108,11 +114,18 @@ textarea:focus{outline:none;border-color:#35e8ff}
     <button class="chip" data-p="cobra">Tyger, decayed</button>
     <button class="chip" data-p="jabber">Jabberwocky, controlled</button>
     <button class="chip" data-p="kubla">Kubla, improvised</button>
+    <button class="chip" data-p="inhsea">Kubla, from the sea</button>
+    <button class="chip" data-p="inhcomma">Tyger, from the comma</button>
   </div>
   <p class="small" id="tpick"></p>
   <div class="pick" style="max-width:none"><span class="plab">Clock</span><div class="row" id="pclk" role="group" aria-label="Clock"></div></div>
   <textarea id="ta" rows="6" placeholder="Paste a poem, lyrics or a paragraph"></textarea>
   <div id="cov" class="small"></div>
+  <div id="inh" hidden>
+    <label class="plab" for="inhw">Inhabit: retell this text from inside anything you name</label>
+    <div class="row"><input id="inhw" type="text" maxlength="120" autocomplete="off" placeholder="the sunless sea, a comma, the dust…"><button id="inhgo" type="button">Inhabit</button></div>
+    <p class="small" id="inhmsg">Leave it blank and the gate picks the text's quietest witness. The result is added as the run's next stage.</p>
+  </div>
   <button id="tplay" disabled>Play this text</button>
   <button id="tback" class="ghost" style="margin-top:10px">Back</button>
 </div></div>
@@ -1143,7 +1156,9 @@ const PRESETS = {
   noise: 'ptrfw rpdl hdgnf krst vlmpt\nzgrb thwq plnk drfst mbrkt',
   cobra: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/tyger_decay_signal.json: DECAY by a model, the rest signal gates\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burning bright,\\nIn the forests of the night;\\nWhat immortal hand or eye,\\nCould frame thy fearful symmetry?\"\n  },\n  {\n   \"gate\": \"DECAY\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burnng bright,\\nIn the forests of the nite;\\nWhat immoral hand or ey,\\nCould frame thy fearful sym\u2014 symmet ry?\"\n  },\n  {\n   \"gate\": \"LOW-PASS\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burnng bright,\\nforests nite;\\nWhat immoral hand ey,\\nframe thy fearful sym\u2014 symmet ry?\"\n  },\n  {\n   \"gate\": \"PHASE\",\n   \"params\": \"1\",\n   \"text\": \"Tyger tyger Tyger, burnng burnng bright bright, tyger\\nforests nite nite; forests\\nWhat immoral immoral hand hand ey ey, what\\nframe thy thy fearful fearful sym sym\u2014 symmet symmet ry ry? frame\"\n  },\n  {\n   \"gate\": \"GATE\",\n   \"params\": \"5/8\",\n   \"text\": \"Tyger Tyger, burnng bright tyger\\nforests nite;\\nWhat immoral hand hand ey,\\nframe thy fearful fearful sym\u2014 symmet ry frame\"\n  },\n  {\n   \"gate\": \"DELAY\",\n   \"params\": \"2\",\n   \"text\": \"Tyger Tyger, burnng bright tyger\\n              tyger\\n                             tyger\\nforests nite;\\n        nite\\n                nite\\nWhat immoral hand hand ey,\\n            ey\\n                         ey\\nframe thy fearful fearful sym\u2014 symmet ry frame\\n                   frame\\n                                      frame\"\n  }\n ]\n}",
   jabber: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/jabberwocky_chain.json: five model gates, chained\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"'Twas brillig, and the slithy toves\\nDid gyre and gimble in the wabe:\\nAll mimsy were the borogoves,\\nAnd the mome raths outgrabe.\"\n  },\n  {\n   \"gate\": \"CONTROL\",\n   \"params\": \"\",\n   \"text\": \"It was late afternoon, and the lithe, slimy badgers\\nTurned and dug in the grass around the sundial.\\nThe thin, shabby birds were all miserable,\\nAnd the stray green pigs bellowed.\"\n  },\n  {\n   \"gate\": \"ENHANCE\",\n   \"params\": \"\",\n   \"text\": \"It was the late gold of afternoon, and the lithe, sleek badgers\\nTurned and turned, delving in the grass that ringed the sundial.\\nThe thin, ragged birds sat steeped in sorrow,\\nAnd the wandering green pigs bellowed into the dusk.\"\n  },\n  {\n   \"gate\": \"DECAY\",\n   \"params\": \"\",\n   \"text\": \"It was the late gold of afternoon, or after, and the lithe sleek badgers\\nturned and turned, delving in the grass that rung the sundial,\\nthe thin ragged birds sat steeped in sorrow, sorrel, sor\u2014\\nand the wandering green pigs bellowed into the dusk, into the dust.\"\n  },\n  {\n   \"gate\": \"GHOST EDIT\",\n   \"params\": \"\",\n   \"text\": \"The light was going and I would not say so.\\nI kept turning in the grass, digging at the hour's shadow\\nas if the dial could be undone from underneath.\\nEverything thin in me sat on the wire and grieved.\\nEverything lost in me went out into the field and howled,\\nand the dust answered in the voice I used to call afternoon.\"\n  },\n  {\n   \"gate\": \"PURIFY\",\n   \"params\": \"\",\n   \"text\": \"The light going.\\nDigging at the hour's shadow.\\nEverything thin in me grieved.\\nEverything lost in me howled.\\nThe dust answered in the voice I called afternoon.\"\n  }\n ]\n}",
-  kubla: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/kubla_improvised.json: improvised, each gate chosen after reading; model gates run by hand\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"In Xanadu did Kubla Khan\\nA stately pleasure-dome decree:\\nWhere Alph, the sacred river, ran\\nThrough caverns measureless to man\\n   Down to a sunless sea.\\nSo twice five miles of fertile ground\\nWith walls and towers were girdled round;\\nAnd there were gardens bright with sinuous rills,\\nWhere blossomed many an incense-bearing tree;\\nAnd here were forests ancient as the hills,\\nEnfolding sunny spots of greenery.\"\n  },\n  {\n   \"gate\": \"RELEASE VIRUS\",\n   \"params\": \"\",\n   \"text\": \"In Xanadu did Kubla Caan\\nA stavely pledger-dome degree:\\nWare Alph, the sacred giver, rahn\\nThrew taverns measureless to mahn\\nDowne to a sunless c.\\nSo schweiss dive myles of birtle browned\\nWith walles and bauers bir girdled bound;\\nAnd their bir gardened brite with sinuous rills,\\nWare blossoms behney an intense-bearing brea;\\nAnd hear bir forest ancients as the billes,\\nEnfolding sonny spotts of greenbury.\"\n  },\n  {\n   \"gate\": \"PURIFY\",\n   \"params\": \"\",\n   \"text\": \"Kubla Caan,\\na stavely pledger-dome:\\nthe sacred giver ran\\nthrew taverns measureless to mahn\\ndown to a sunless c.\\nWalles and bauers.\\nGardened brite.\\nIntense-bearing.\\nSonny spotts of greenbury.\"\n  },\n  {\n   \"gate\": \"GATE\",\n   \"params\": \"5/8\",\n   \"text\": \"Kubla\\na pledger-dome:\\nthe giver ran\\ntaverns to mahn\\nto a c.\\nand bauers.\\nbrite.\\nIntense-bearing.\\nspotts greenbury.\"\n  },\n  {\n   \"gate\": \"SAMPLE\",\n   \"params\": \"Coleridge's 1816 preface\",\n   \"text\": \"Kubla\\na pledger-dome:\\nthe giver ran\\ntaverns to mahn\\nto a c.\\nand bauers.\\na person on business from Porlock.\\nbrite.\\neight or ten scattered lines and images\\nIntense-bearing.\\na stone has been cast\\nspotts greenbury.\"\n  },\n  {\n   \"gate\": \"GHOST EDIT\",\n   \"params\": \"\",\n   \"text\": \"I pledged you a dome.\\nThe river gave and gave and would not be measured;\\nit ran through the taverns where nobody counts,\\ndown to a sea you could spell with one letter.\\nThen a knock, on business. An hour is a stone.\\nI came back to the water and the water had broken\\ninto eight lines, or ten,\\na garden spelled the way it sounded,\\nsunny spots of green I could not hold.\"\n  }\n ]\n}"
+  kubla: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/kubla_improvised.json: improvised, each gate chosen after reading; model gates run by hand\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"In Xanadu did Kubla Khan\\nA stately pleasure-dome decree:\\nWhere Alph, the sacred river, ran\\nThrough caverns measureless to man\\n   Down to a sunless sea.\\nSo twice five miles of fertile ground\\nWith walls and towers were girdled round;\\nAnd there were gardens bright with sinuous rills,\\nWhere blossomed many an incense-bearing tree;\\nAnd here were forests ancient as the hills,\\nEnfolding sunny spots of greenery.\"\n  },\n  {\n   \"gate\": \"RELEASE VIRUS\",\n   \"params\": \"\",\n   \"text\": \"In Xanadu did Kubla Caan\\nA stavely pledger-dome degree:\\nWare Alph, the sacred giver, rahn\\nThrew taverns measureless to mahn\\nDowne to a sunless c.\\nSo schweiss dive myles of birtle browned\\nWith walles and bauers bir girdled bound;\\nAnd their bir gardened brite with sinuous rills,\\nWare blossoms behney an intense-bearing brea;\\nAnd hear bir forest ancients as the billes,\\nEnfolding sonny spotts of greenbury.\"\n  },\n  {\n   \"gate\": \"PURIFY\",\n   \"params\": \"\",\n   \"text\": \"Kubla Caan,\\na stavely pledger-dome:\\nthe sacred giver ran\\nthrew taverns measureless to mahn\\ndown to a sunless c.\\nWalles and bauers.\\nGardened brite.\\nIntense-bearing.\\nSonny spotts of greenbury.\"\n  },\n  {\n   \"gate\": \"GATE\",\n   \"params\": \"5/8\",\n   \"text\": \"Kubla\\na pledger-dome:\\nthe giver ran\\ntaverns to mahn\\nto a c.\\nand bauers.\\nbrite.\\nIntense-bearing.\\nspotts greenbury.\"\n  },\n  {\n   \"gate\": \"SAMPLE\",\n   \"params\": \"Coleridge's 1816 preface\",\n   \"text\": \"Kubla\\na pledger-dome:\\nthe giver ran\\ntaverns to mahn\\nto a c.\\nand bauers.\\na person on business from Porlock.\\nbrite.\\neight or ten scattered lines and images\\nIntense-bearing.\\na stone has been cast\\nspotts greenbury.\"\n  },\n  {\n   \"gate\": \"GHOST EDIT\",\n   \"params\": \"\",\n   \"text\": \"I pledged you a dome.\\nThe river gave and gave and would not be measured;\\nit ran through the taverns where nobody counts,\\ndown to a sea you could spell with one letter.\\nThen a knock, on business. An hour is a stone.\\nI came back to the water and the water had broken\\ninto eight lines, or ten,\\na garden spelled the way it sounded,\\nsunny spots of green I could not hold.\"\n  }\n ]\n}",
+  inhsea: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/inhabit_examples.json: INHABIT: the sunless sea (run by a subagent from the engine's prompt)\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"In Xanadu did Kubla Khan\\nA stately pleasure-dome decree:\\nWhere Alph, the sacred river, ran\\nThrough caverns measureless to man\\n   Down to a sunless sea.\\nSo twice five miles of fertile ground\\nWith walls and towers were girdled round;\\nAnd there were gardens bright with sinuous rills,\\nWhere blossomed many an incense-bearing tree;\\nAnd here were forests ancient as the hills,\\nEnfolding sunny spots of greenery.\"\n  },\n  {\n   \"gate\": \"INHABIT\",\n   \"params\": \"the sunless sea\",\n   \"text\": \"Nothing of Xanadu reaches me but its rumour. A khan, Kubla, a stately pleasure-dome decreed: words spoken in the sun, and I have never had the sun. What I have is Alph, the sacred river, which ran and runs and is always arriving, down through caverns measureless to man and not to me. I measure them by how long the water takes to forget the light.\\nDown it comes to me, the sunless sea.\\nIt brings me silt that was fertile ground, twice five miles of it, a grain at a time. It brings me the cold of stone cut for walls and towers girdled round. I do not know a garden. I know that once the river came down bright with sinuous rills, tasting of sap and resin, as if many an incense-bearing tree had blossomed somewhere above my ceiling. I know leaf-mould from forests ancient as the hills, and I am older than the hills.\\nOf the sunny spots of greenery enfolded up there I have only the word sunny, which the water carries down and lets go. It sinks. I keep it in the dark with everything else.\"\n  }\n ]\n}",
+  inhcomma: "{\n \"format\": \"cobralingus-history/1\",\n \"source\": \"cobralingus examples/inhabit_examples.json: INHABIT with no thing named; the gate chose the comma (run by a subagent)\",\n \"stages\": [\n  {\n   \"gate\": \"INLET\",\n   \"params\": \"\",\n   \"text\": \"Tyger Tyger, burning bright,\\nIn the forests of the night;\\nWhat immortal hand or eye,\\nCould frame thy fearful symmetry?\"\n  },\n  {\n   \"gate\": \"INHABIT\",\n   \"params\": \"\",\n   \"text\": \"I am the comma after the second Tyger, before the burning. I exist only while I am read, and I am read quickly.\\nThe name comes at me twice, Tyger, Tyger, and then I am the breath the fire waits behind, the small dark it leaps across to be bright.\\nAfter me, I hear, are the forests of the night. I never reach them; I am too early in the line. Their weather drifts back to me: a heat, a smell of scorched leaves.\\nFurther down there is a question. What immortal hand or eye: I cannot see that far. I have only the rumour of a hand, of an eye, of someone at a forge.\\nCould frame thy fearful symmetry. I know about symmetry. I am the hinge it turns on, the pause that lets the name face itself.\\nThen the reader goes on, and I am gone, and the Tyger burns without me.\"\n  }\n ]\n}"
 };
 let DICT = null, dictLoading = false, anaTimer = 0, analysis = null;
 function loadDict() {
@@ -1257,6 +1272,47 @@ $('tback').onclick = () => { titleInfo(); show('title'); };
 Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), b => { b.onclick = () => { $('ta').value = PRESETS[b.getAttribute('data-p')]; analyze(); }; });
 $('ta').addEventListener('input', () => { clearTimeout(anaTimer); anaTimer = setTimeout(analyze, 250); });
 $('tplay').onclick = () => { if (!analysis) return; lastText = analysis; start(analysis); };
+
+/* ---------- INHABIT: the cobralingus model gate, asked of Claude through the artifact's sample capability.
+   Same prompt as BUILTIN_FILTERS["INHABIT"] in cobralingus/engine.py; keep the two in step. ---------- */
+const INHABIT_DEFAULT = "the text's quietest witness";
+function inhabitPrompt(thing) {
+  const t = thing || INHABIT_DEFAULT;
+  return 'You are the INHABIT filter gate of the Cobralingus Engine. Your function is to move the point of view of the input text inside ' + t + '. ' +
+    'Retell the text in the first person, as ' + t + ' perceives it: only what such a thing could sense, know, remember or want, at its own scale and in its own time. ' +
+    'A stone is slow, a river is always leaving, a word exists only while it is read. Keep the text\'s events, images and as much of its language as the new point of view allows; ' +
+    'what the thing cannot perceive becomes absence, rumour or weather. If ' + t + ' is not in the text, it is there now, witnessing from wherever such a thing would be. ' +
+    'If you were asked for the text\'s quietest witness, choose the thing every reader would pass over: an object, a place, a word. ' +
+    'Do not explain the conceit. Return only the processed text, nothing else.';
+}
+let SAMPLE = null, inhBusy = false;
+if (window.claude && typeof window.claude.use === 'function') {
+  window.claude.use('sample').then(s => { if (s) { SAMPLE = s; $('inh').hidden = false; } }).catch(() => {});
+}
+async function inhabit() {
+  if (!SAMPLE || inhBusy) return;
+  const thing = $('inhw').value.trim(), raw = $('ta').value.trim(), run = parseRun(raw);
+  const src = run ? String(run.stages[run.stages.length - 1].text || '') : raw;
+  if (!src.trim()) { $('inhmsg').textContent = 'Pick or paste a text first.'; return; }
+  inhBusy = true; $('inhgo').disabled = true;
+  $('inhmsg').textContent = 'Inhabiting ' + (thing || 'its quietest witness') + '…';
+  try {
+    const r = await SAMPLE(inhabitPrompt(thing) + '\n\nInput text:\n' + src, {cache: false});
+    const out = String(r.text || '').trim();
+    if (!out) throw {message: 'no text came back'};
+    const stage = {gate: 'INHABIT', params: thing, text: out};
+    const next = run ? Object.assign({}, run, {stages: run.stages.concat([stage])})
+      : {format: 'cobralingus-history/1', source: 'Quantize: INHABIT, asked of Claude', stages: [{gate: 'INLET', params: '', text: src}, stage]};
+    $('ta').value = JSON.stringify(next, null, 1);
+    analyze();
+    $('inhmsg').textContent = 'Added INHABIT' + (thing ? ': ' + thing : '') + ' as stage ' + next.stages.length + '. The boss plays it. Inhabit again to keep going.';
+  } catch (e) {
+    if (e && e.code === 'not_granted') { $('inh').hidden = true; }
+    else $('inhmsg').textContent = e && e.code === 'rate_limited' ? 'Claude is busy. Wait a little and try again.' : 'That didn\'t work (' + ((e && e.message) || 'unknown error') + ').';
+  } finally { inhBusy = false; $('inhgo').disabled = false; }
+}
+$('inhgo').onclick = inhabit;
+$('inhw').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); inhabit(); } });
 
 /* ---------- audio sync: tap along to clicks; median offset = what you hear vs when it was scheduled ---------- */
 const CALN = 24, CALBPM = 90;

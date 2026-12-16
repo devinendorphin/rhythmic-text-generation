@@ -500,6 +500,19 @@ new layer lands.
   person from Porlock) and `GHOST EDIT`. The three model gates were run by hand in
   the session, not by API, and the export says so. The boss plays the ghost: "down
   to a sea you could spell with one letter."
+- **INHABIT, live.** Under the text box, an Inhabit field takes anything the
+  player types ("the sunless sea", "a comma", "the dust on the forge") and asks
+  Claude to retell the current text from inside it, using the cobralingus
+  `INHABIT` gate's prompt verbatim (`inhabitPrompt()`; keep it in step with
+  `engine.py`). The answer is appended to the run as its next stage, so the boss
+  plays the inhabited text, and Inhabit can be pressed again to keep going. On a
+  pasted poem it makes a two-stage run, INLET then INHABIT. It needs the
+  artifact's `sample` capability, so the field shows only when the game runs on
+  claude.ai; elsewhere it stays hidden. Two presets, "Kubla, from the sea" and
+  "Tyger, from the comma", are INHABIT runs made earlier, so the gate can be
+  played without Claude. Verified headless with a stand-in for Claude: the
+  prompt and text go out, the stage comes back as stage 7 of the Kubla run, and
+  both presets play with no console errors.
 
 **What the preset showed.** Model DECAY took Tyger from 100% to 82% coverage
 ("burnng", "ey", "symmet", "ry"). LOW-PASS, which keeps only stressed words,
