@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Quantize</title>
-<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones: every shot lands on the beat of a live-generated electronic track, across swung, triplet, polyrhythm and phasing zones. Drag across wireframe shapes to lock up to eight, lift to fire, and hits play as notes in key. Paste a poem and its stress pattern becomes the drums and its words the targets, or load a Cobralingus run so each new layer plays the text after the next filter gate, or have Claude retell the text from inside any thing you name. Neon vector tunnel, in the genre of synesthetic music shooters.">
+<meta name="claude:search" content="Quantize is a rhythm rail shooter for phones: every shot lands on the beat of a live-generated electronic track, across swung, triplet, polyrhythm and phasing zones. Drag across wireframe shapes to lock up to eight, lift to fire, and hits play as notes in key. Paste a poem and its stress pattern becomes the drums and its words the targets, or load a Cobralingus run so each new layer plays the text after the next filter gate, or have Claude run Cobralingus gates on it one at a time, such as retelling it from inside any thing you name. Neon vector tunnel, in the genre of synesthetic music shooters.">
 <meta name="theme-color" content="#07040f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
@@ -59,6 +59,11 @@ textarea:focus{outline:none;border-color:#35e8ff}
   border-radius:4px;padding:8px 10px;min-height:44px;-webkit-user-select:text;user-select:text;touch-action:auto}
 #inhw:focus{outline:none;border-color:#35e8ff}
 #inhgo{flex:none;min-height:44px}
+#inhg{width:100%;font:16px 'Chakra Petch',system-ui,sans-serif;color:#f4f0ff;background:rgba(0,0,0,.5);border:2px solid #4a3f6e;
+  border-radius:4px;padding:8px 10px;min-height:44px;margin:0 0 8px}
+#inhout{white-space:pre-wrap;font:15px/1.5 'Chakra Petch',system-ui,sans-serif;color:#f4f0ff;background:rgba(0,0,0,.35);
+  border-left:2px solid #35e8ff;padding:8px 10px;margin:8px 0 0;max-height:40vh;overflow:auto;-webkit-user-select:text;user-select:text}
+#inhg:focus-visible{outline:3px solid #fff27a;outline-offset:2px}
 .strip{width:100%;margin:10px 0 2px}
 .srow{display:flex;gap:3px;margin:8px 0 0}
 .sw{flex-basis:0;min-width:0;display:flex;flex-direction:column}
@@ -122,9 +127,12 @@ textarea:focus{outline:none;border-color:#35e8ff}
   <textarea id="ta" rows="6" placeholder="Paste a poem, lyrics or a paragraph"></textarea>
   <div id="cov" class="small"></div>
   <div id="inh" hidden>
-    <label class="plab" for="inhw">Inhabit: retell this text from inside anything you name</label>
-    <div class="row"><input id="inhw" type="text" maxlength="120" autocomplete="off" placeholder="the sunless sea, a comma, the dust…"><button id="inhgo" type="button">Inhabit</button></div>
-    <p class="small" id="inhmsg">Leave it blank and the gate picks the text's quietest witness. The result is added as the run's next stage.</p>
+    <label class="plab" for="inhg">Send the text through a gate (Claude runs it)</label>
+    <select id="inhg" aria-label="Gate"></select>
+    <div class="row"><input id="inhw" type="text" maxlength="120" autocomplete="off" aria-label="Gate parameter" placeholder="the sunless sea, a comma, the dust…"><button id="inhgo" type="button">Inhabit</button></div>
+    <p class="small" id="inhdesc"></p>
+    <pre id="inhout" hidden></pre>
+    <p class="small" id="inhmsg">Read what comes back, then choose the next gate. Each result is added as the run's next stage, and the boss plays the last.</p>
   </div>
   <button id="tplay" disabled>Play this text</button>
   <button id="tback" class="ghost" style="margin-top:10px">Back</button>
@@ -156,6 +164,7 @@ textarea:focus{outline:none;border-color:#35e8ff}
 </div></div>
 
 <script src="prosody.js"></script>
+<script src="gates.js"></script>
 <script>
 {
 'use strict';
@@ -1273,46 +1282,61 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), b => { b.onc
 $('ta').addEventListener('input', () => { clearTimeout(anaTimer); anaTimer = setTimeout(analyze, 250); });
 $('tplay').onclick = () => { if (!analysis) return; lastText = analysis; start(analysis); };
 
-/* ---------- INHABIT: the cobralingus model gate, asked of Claude through the artifact's sample capability.
-   Same prompt as BUILTIN_FILTERS["INHABIT"] in cobralingus/engine.py; keep the two in step. ---------- */
-const INHABIT_DEFAULT = "the text's quietest witness";
-function inhabitPrompt(thing) {
-  const t = thing || INHABIT_DEFAULT;
-  return 'You are the INHABIT filter gate of the Cobralingus Engine. Your function is to move the point of view of the input text inside ' + t + '. ' +
-    'Retell the text in the first person, as ' + t + ' perceives it: only what such a thing could sense, know, remember or want, at its own scale and in its own time. ' +
-    'A stone is slow, a river is always leaving, a word exists only while it is read. Keep the text\'s events, images and as much of its language as the new point of view allows; ' +
-    'what the thing cannot perceive becomes absence, rumour or weather. If ' + t + ' is not in the text, it is there now, witnessing from wherever such a thing would be. ' +
-    'If you were asked for the text\'s quietest witness, choose the thing every reader would pass over: an object, a place, a word. ' +
-    'Do not explain the conceit. Return only the processed text, nothing else.';
+/* ---------- Model gates, asked of Claude through the artifact's sample capability. The prompts are the
+   cobralingus engine's own, written into gates.js by its tools/export_gates.py; regenerate, don't edit. ---------- */
+const CG = window.COBRA_GATES || null;
+const GATE_HINT = {INHABIT: 'the sunless sea, a comma, the dust…', DRUG: 'a substance', SAMPLE: 'a source to sample from', SHAPE: 'a shape: cobra, wave, hourglass…'};
+function gatePrompt(name, param) {
+  let p = CG.gates[name].prompt;
+  Object.keys(CG.slots).forEach(slot => { if (p.indexOf(slot) >= 0) p = p.split(slot).join(param || CG.slots[slot]); });
+  return p;
+}
+const hasSlot = name => Object.keys(CG.slots).some(slot => CG.gates[name].prompt.indexOf(slot) >= 0);
+function gateUI() {
+  const g = $('inhg').value, slot = hasSlot(g);
+  $('inhgo').textContent = g.charAt(0) + g.slice(1).toLowerCase();
+  $('inhw').hidden = !slot;
+  $('inhw').placeholder = GATE_HINT[g] || '';
+  $('inhdesc').textContent = CG.gates[g].description;
 }
 let SAMPLE = null, inhBusy = false;
-if (window.claude && typeof window.claude.use === 'function') {
-  window.claude.use('sample').then(s => { if (s) { SAMPLE = s; $('inh').hidden = false; } }).catch(() => {});
+if (CG) {
+  // INHABIT first: it is the gate this box was made for.
+  ['INHABIT'].concat(CG.order.filter(n => n !== 'INHABIT')).forEach(n => {
+    const o = document.createElement('option'); o.value = n; o.textContent = n; $('inhg').appendChild(o);
+  });
+  $('inhg').addEventListener('change', gateUI);
+  gateUI();
+  if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('sample').then(s => { if (s) { SAMPLE = s; $('inh').hidden = false; } }).catch(() => {});
+  }
 }
-async function inhabit() {
+async function runGate() {
   if (!SAMPLE || inhBusy) return;
-  const thing = $('inhw').value.trim(), raw = $('ta').value.trim(), run = parseRun(raw);
+  const gate = $('inhg').value, param = hasSlot(gate) ? $('inhw').value.trim() : '';
+  const raw = $('ta').value.trim(), run = parseRun(raw);
   const src = run ? String(run.stages[run.stages.length - 1].text || '') : raw;
   if (!src.trim()) { $('inhmsg').textContent = 'Pick or paste a text first.'; return; }
-  inhBusy = true; $('inhgo').disabled = true;
-  $('inhmsg').textContent = 'Inhabiting ' + (thing || 'its quietest witness') + '…';
+  inhBusy = true; $('inhgo').disabled = true; $('inhg').disabled = true;
+  $('inhmsg').textContent = gate + (param ? ': ' + param : '') + '…';
   try {
-    const r = await SAMPLE(inhabitPrompt(thing) + '\n\nInput text:\n' + src, {cache: false});
-    const out = String(r.text || '').trim();
+    const r = await SAMPLE(gatePrompt(gate, param) + '\n\nInput text:\n' + src, {cache: false});
+    const out = String(r.text || '').replace(/^\n+|\s+$/g, '');
     if (!out) throw {message: 'no text came back'};
-    const stage = {gate: 'INHABIT', params: thing, text: out};
+    const stage = {gate, params: param, text: out};
     const next = run ? Object.assign({}, run, {stages: run.stages.concat([stage])})
-      : {format: 'cobralingus-history/1', source: 'Quantize: INHABIT, asked of Claude', stages: [{gate: 'INLET', params: '', text: src}, stage]};
+      : {format: 'cobralingus-history/1', source: 'Quantize: gates asked of Claude', stages: [{gate: 'INLET', params: '', text: src}, stage]};
     $('ta').value = JSON.stringify(next, null, 1);
     analyze();
-    $('inhmsg').textContent = 'Added INHABIT' + (thing ? ': ' + thing : '') + ' as stage ' + next.stages.length + '. The boss plays it. Inhabit again to keep going.';
+    $('inhout').textContent = out; $('inhout').hidden = false;
+    $('inhmsg').textContent = 'Added ' + gate + (param ? ': ' + param : '') + ' as stage ' + next.stages.length + '. Read it, then choose the next gate, or play.';
   } catch (e) {
     if (e && e.code === 'not_granted') { $('inh').hidden = true; }
     else $('inhmsg').textContent = e && e.code === 'rate_limited' ? 'Claude is busy. Wait a little and try again.' : 'That didn\'t work (' + ((e && e.message) || 'unknown error') + ').';
-  } finally { inhBusy = false; $('inhgo').disabled = false; }
+  } finally { inhBusy = false; $('inhgo').disabled = false; $('inhg').disabled = false; }
 }
-$('inhgo').onclick = inhabit;
-$('inhw').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); inhabit(); } });
+$('inhgo').onclick = runGate;
+$('inhw').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); runGate(); } });
 
 /* ---------- audio sync: tap along to clicks; median offset = what you hear vs when it was scheduled ---------- */
 const CALN = 24, CALBPM = 90;

@@ -500,19 +500,21 @@ new layer lands.
   person from Porlock) and `GHOST EDIT`. The three model gates were run by hand in
   the session, not by API, and the export says so. The boss plays the ghost: "down
   to a sea you could spell with one letter."
-- **INHABIT, live.** Under the text box, an Inhabit field takes anything the
-  player types ("the sunless sea", "a comma", "the dust on the forge") and asks
-  Claude to retell the current text from inside it, using the cobralingus
-  `INHABIT` gate's prompt verbatim (`inhabitPrompt()`; keep it in step with
-  `engine.py`). The answer is appended to the run as its next stage, so the boss
-  plays the inhabited text, and Inhabit can be pressed again to keep going. On a
-  pasted poem it makes a two-stage run, INLET then INHABIT. It needs the
-  artifact's `sample` capability, so the field shows only when the game runs on
-  claude.ai; elsewhere it stays hidden. Two presets, "Kubla, from the sea" and
-  "Tyger, from the comma", are INHABIT runs made earlier, so the gate can be
-  played without Claude. Verified headless with a stand-in for Claude: the
-  prompt and text go out, the stage comes back as stage 7 of the Kubla run, and
-  both presets play with no console errors.
+- **Gates, live.** Under the text box, a gate box sends the current text (a pasted
+  poem, or the last stage of a loaded run) through any of the engine's 18 model
+  gates, asked of Claude through the artifact's `sample` capability, and appends
+  the answer as the run's next stage. The result is shown in full, so the player
+  reads it and then chooses the next gate: Noon's method ("once a text is
+  transformed, another gate is chosen"), and the engine's `improvise` mode, inside
+  the game. INHABIT comes first in the list, with a field for anything the player
+  names; DRUG, SAMPLE and SHAPE use the same field for their parameter. The
+  prompts are the engine's own, written into `gates.js` by cobralingus
+  `tools/export_gates.py` (`--check` reports a stale copy), so the game and the
+  engine send the same words. The box shows only on claude.ai, where the
+  capability exists. Two presets, "Kubla, from the sea" and "Tyger, from the
+  comma", are INHABIT runs made earlier, so the gate plays without Claude.
+  Verified headless with a stand-in for Claude: INHABIT then GHOST EDIT chain,
+  each gets its own prompt and the previous stage's text, and no console errors.
 
 **What the preset showed.** Model DECAY took Tyger from 100% to 82% coverage
 ("burnng", "ey", "symmet", "ry"). LOW-PASS, which keeps only stressed words,
